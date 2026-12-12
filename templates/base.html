@@ -4,20 +4,28 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Home{% endblock %} — MovieFlix</title>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         :root {
-            --primary: #e63946;
-            --primary-hover: #ff4d5a;
+            --primary: #e63946;          /* accents, borders, rings: never behind text */
+            --primary-strong: #c1121f;   /* filled buttons: 5.4:1 with --text-primary */
+            --primary-deep: #9d0b16;     /* hover / gradient end for filled buttons */
+            --primary-hover: #ff4d5a;    /* text-on-dark accent */
             --primary-glow: rgba(230, 57, 70, 0.25);
             --accent: #f4a261;
+            --success: #2ecc71;
+            --success-strong: #1e8449;
+            --danger: #e74c3c;
+            --danger-strong: #b03a2e;
             --background: #0b0b14;
             --surface: #14142b;
             --surface-elevated: #1c1c3a;
             --surface-glass: rgba(28, 28, 58, 0.8);
             --text-primary: #f0f0f5;
             --text-secondary: #a0a0bc;
-            --text-muted: #6b6b85;
+            --text-muted: #8f8fab;       /* 6.2:1 on --background */
             --border-subtle: rgba(255, 255, 255, 0.06);
             --radius-sm: 8px;
             --radius-md: 14px;
@@ -39,6 +47,9 @@
         *, *::before, *::after { box-sizing: border-box; }
         body { font-family: 'Inter', -apple-system, sans-serif; background: var(--background); color: var(--text-primary); margin: 0; padding: 0; -webkit-font-smoothing: antialiased; line-height: 1.6; }
         h1,h2,h3,h4,h5,h6 { font-family: 'Poppins', sans-serif; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+        ::selection { background: var(--primary-strong); color: var(--text-primary); }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
         .header { background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-bottom: 1px solid var(--border-subtle); position: fixed; width: 100%; top: 0; z-index: 1000; }
         .header-content { max-width: 1440px; margin: 0 auto; padding: 10px var(--spacing-lg); display: flex; align-items: center; gap: var(--spacing-md); }
@@ -52,9 +63,9 @@
         .search-bar input { padding: 8px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-primary); font-size: 0.9rem; width: 220px; transition: var(--transition-fast); outline: none; }
         .search-bar input::placeholder { color: var(--text-muted); }
         .search-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); width: 280px; }
-        .search-bar button { padding: 8px 12px; background: var(--primary); color: var(--text-primary); border: none; border-radius: var(--radius-lg); cursor: pointer; transition: var(--transition-fast); display: flex; align-items: center; }
-        .search-bar button:hover { background: var(--primary-hover); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
-        .train-link { padding: 8px 18px; background: linear-gradient(135deg, var(--primary), #d62839); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-lg); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.04em; transition: var(--transition-fast); white-space: nowrap; border: none; }
+        .search-bar button { padding: 8px 12px; background: var(--primary-strong); color: var(--text-primary); border: none; border-radius: var(--radius-lg); cursor: pointer; transition: var(--transition-fast); display: flex; align-items: center; }
+        .search-bar button:hover { background: var(--primary-deep); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
+        .train-link { padding: 8px 18px; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-lg); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.04em; transition: var(--transition-fast); white-space: nowrap; border: none; }
         .train-link:hover { transform: translateY(-2px); box-shadow: var(--shadow-glow); }
 
         @media (max-width: 768px) {
@@ -63,30 +74,39 @@
             .search-bar input { width: 140px; }
             .search-bar input:focus { width: 180px; }
             .train-link { padding: 6px 14px; font-size: 0.8rem; }
+            main .main-content { margin-top: 150px; }  /* header wraps to 3 rows */
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .search-bar button:hover, .train-link:hover { transform: none; }
+            .search-bar input, .search-bar input:focus { transition: none; }
         }
     </style>
     {% block head %}{% endblock %}
 </head>
 <body>
-    <div class="header">
+    {% block header %}
+    <header class="header">
         <div class="header-content">
             <a href="{{ url_for('home') }}" class="logo">MovieFlix</a>
-            <div class="nav-links">
-                <a href="{{ url_for('home') }}" class="nav-link{% if request.endpoint == 'home' %} active{% endif %}">Home</a>
-                <a href="{{ url_for('swipe') }}" class="nav-link{% if request.endpoint == 'swipe' %} active{% endif %}">Discover</a>
-            </div>
-            <div class="search-bar">
+            <nav class="nav-links" aria-label="Main">
+                <a href="{{ url_for('home') }}" class="nav-link{% if request.endpoint == 'home' %} active{% endif %}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Home</a>
+                <a href="{{ url_for('swipe') }}" class="nav-link{% if request.endpoint == 'swipe' %} active{% endif %}"{% if request.endpoint == 'swipe' %} aria-current="page"{% endif %}>Discover</a>
+            </nav>
+            <div class="search-bar" role="search">
                 <form action="{{ url_for('search') }}" method="get">
                     <input type="text" name="q" placeholder="Search movies..." aria-label="Search movies" value="{{ request.args.get('q', '') }}">
                     <button type="submit" aria-label="Search">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                     </button>
                 </form>
             </div>
             <a href="{{ url_for('swipe') }}" class="train-link">🎬 Train Recommendations</a>
             <a href="{{ url_for('logout') }}" class="nav-link" style="margin-left: 10px;">Logout</a>
         </div>
-    </div>
+    </header>
+    {% endblock %}
+    <main>
     {% block content %}{% endblock %}
+    </main>
 </body>
 </html>

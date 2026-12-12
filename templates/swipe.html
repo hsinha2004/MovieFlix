@@ -2,24 +2,24 @@
 {% block title %}Discover{% endblock %}
 {% block head %}
     <style>
-        body { height: 100vh; overflow: hidden; }
-
         .swipe-container {
             width: 100%;
-            height: 100vh;
+            min-height: 100dvh;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            padding-top: 60px;
+            padding: 72px 16px 24px;
             box-sizing: border-box;
+            overflow-x: hidden;
             background: radial-gradient(circle at center, var(--surface) 0%, var(--background) 100%);
         }
 
+        /* Shrinks with the viewport so card + buttons fit without scrolling on short screens */
         .card-container {
             position: relative;
-            width: 320px;
-            height: 480px;
+            height: clamp(300px, calc(100dvh - 280px), 480px);
+            aspect-ratio: 2 / 3;
             margin-bottom: var(--spacing-lg);
             perspective: 1000px;
         }
@@ -33,6 +33,7 @@
             border-radius: var(--radius-md);
             box-shadow: var(--shadow-lg);
             cursor: grab;
+            touch-action: pan-y;
             background-color: var(--surface);
             border: 1px solid var(--border-subtle);
             overflow: hidden;
@@ -59,7 +60,7 @@
             border-radius: 0 0 var(--radius-md) var(--radius-md);
             text-align: left;
         }
-        .info h3 { margin: 0 0 var(--spacing-xs) 0; font-size: 1.25rem; color: var(--text-primary); }
+        .info h2 { margin: 0 0 var(--spacing-xs) 0; font-size: 1.25rem; color: var(--text-primary); }
         .info p { margin: var(--spacing-xs) 0; font-size: 0.9rem; color: var(--text-secondary); }
 
         .swipe-buttons {
@@ -73,7 +74,7 @@
             width: 64px; height: 64px;
             border-radius: 50%;
             display: flex; justify-content: center; align-items: center;
-            cursor: pointer; font-size: 1.5rem;
+            cursor: pointer; font-size: 1.5rem; font-family: inherit; padding: 0;
             box-shadow: var(--shadow-md);
             transition: var(--transition-fast);
             border: 2px solid var(--border-subtle);
@@ -81,15 +82,16 @@
         .swipe-btn:hover { transform: scale(1.15); }
 
         .dislike-btn {
-            background: linear-gradient(135deg, #e74c3c, #c0392b);
+            background: var(--danger-strong);
             color: var(--text-primary);
             border-color: rgba(231,76,60,0.3);
         }
         .like-btn {
-            background: linear-gradient(135deg, #2ecc71, #27ae60);
+            background: var(--success-strong);
             color: var(--text-primary);
             border-color: rgba(46,204,113,0.3);
         }
+        .swipe-hint { margin: var(--spacing-sm) 0 0; font-size: 0.85rem; color: var(--text-muted); }
 
         .back-button {
             background: var(--surface-elevated);
@@ -121,36 +123,44 @@
         }
         .swipe-overlay.like {
             background-color: rgba(46, 213, 115, 0.3);
-            color: #2ecc71;
-            border: 4px solid #2ecc71;
+            color: var(--success);
+            border: 4px solid var(--success);
             border-radius: var(--radius-md);
         }
         .swipe-overlay.dislike {
             background-color: rgba(255, 71, 87, 0.3);
-            color: #e74c3c;
-            border: 4px solid #e74c3c;
+            color: var(--danger);
+            border: 4px solid var(--danger);
             border-radius: var(--radius-md);
         }
 
         @media (max-width: 768px) {
-            .card-container { width: 280px; height: 420px; }
-            .info h3 { font-size: 1.1rem; }
+            .swipe-container { padding-top: 168px; justify-content: flex-start; }  /* header wraps to 3 rows */
+            .card-container { height: clamp(260px, calc(100dvh - 400px), 420px); }
+            .swipe-hint { display: none; }
+            .info h2 { font-size: 1.1rem; }
             .info p { font-size: 0.85rem; }
             .swipe-btn { width: 54px; height: 54px; font-size: 1.25rem; }
             .swipe-overlay { font-size: 1.75rem; }
+        }
+        @keyframes fadeOut { to { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) {
+            .movie-card.swiped-right, .movie-card.swiped-left { animation: fadeOut 0.2s forwards; }
+            .swipe-btn:hover, .back-button:hover { transform: none; }
         }
     </style>
 {% endblock %}
 {% block content %}
     <div class="swipe-container">
+        <h1 class="visually-hidden">Discover movies</h1>
         {% if movie %}
         <div class="card-container">
             <div class="movie-card" id="currentCard">
-                <div class="swipe-overlay like" id="likeOverlay">LIKE!</div>
-                <div class="swipe-overlay dislike" id="dislikeOverlay">NOPE!</div>
+                <div class="swipe-overlay like" id="likeOverlay" aria-hidden="true">LIKE!</div>
+                <div class="swipe-overlay dislike" id="dislikeOverlay" aria-hidden="true">NOPE!</div>
                 <img src="{{ movie.poster }}" alt="{{ movie.title }} Poster" class="poster" id="swipePoster" onerror="this.src='https://via.placeholder.com/300x450?text=No+Poster'">
-                <div class="info">
-                    <h3>{{ movie.title }}</h3>
+                <div class="info" aria-live="polite">
+                    <h2>{{ movie.title }}</h2>
                     <p>({{ movie.year }})</p>
                     <p>⭐ Rating: {{ movie.rating }}</p>
                     <p>Genres: {{ movie.genres|join(', ') }}</p>
@@ -158,9 +168,10 @@
             </div>
         </div>
         <div class="swipe-buttons">
-            <div class="swipe-btn dislike-btn" id="dislikeBtn" role="button" aria-label="Dislike">✕</div>
-            <div class="swipe-btn like-btn" id="likeBtn" role="button" aria-label="Like">❤</div>
+            <button type="button" class="swipe-btn dislike-btn" id="dislikeBtn" aria-label="Dislike" aria-keyshortcuts="ArrowLeft">✕</button>
+            <button type="button" class="swipe-btn like-btn" id="likeBtn" aria-label="Like" aria-keyshortcuts="ArrowRight">❤</button>
         </div>
+        <p class="swipe-hint">Tip: use ← and → keys</p>
         <a href="{{ url_for('home') }}" class="back-button">
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
             Back to Home
@@ -192,15 +203,21 @@
         card.addEventListener('touchstart', handleTouchStart);
         card.addEventListener('touchmove', handleTouchMove);
         card.addEventListener('touchend', handleTouchEnd);
+        card.addEventListener('touchcancel', handleTouchCancel);
         card.addEventListener('mousedown', handleMouseDown);
         document.addEventListener('mousemove', handleMouseMove);
         document.addEventListener('mouseup', handleMouseUp);
         document.getElementById('likeBtn').addEventListener('click', () => handleSwipe('like'));
         document.getElementById('dislikeBtn').addEventListener('click', () => handleSwipe('dislike'));
+        document.addEventListener('keydown', e => {
+            if (e.target.closest('input, textarea, select')) return;
+            if (e.key === 'ArrowRight') handleSwipe('like');
+            else if (e.key === 'ArrowLeft') handleSwipe('dislike');
+        });
 
         function handleTouchStart(e) {
             if (isProcessingSwipe) return;
-            startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+            startX = e.touches[0].clientX; startY = e.touches[0].clientY; moveX = 0; moveY = 0;
             isDragging = true; card.style.transition = 'none';
         }
         function handleTouchMove(e) {
@@ -214,9 +231,14 @@
             if (Math.abs(moveX) > swipeThreshold) { handleSwipe(moveX > 0 ? 'like' : 'dislike'); }
             else { resetCardPosition(); }
         }
+        function handleTouchCancel() {
+            if (!isDragging) return;
+            isDragging = false;
+            resetCardPosition();
+        }
         function handleMouseDown(e) {
             if (isProcessingSwipe) return;
-            startX = e.clientX; startY = e.clientY;
+            startX = e.clientX; startY = e.clientY; moveX = 0; moveY = 0;
             isDragging = true; card.style.transition = 'none'; card.style.cursor = 'grabbing';
         }
         function handleMouseMove(e) {
@@ -258,7 +280,7 @@
                 if (data.success && data.movie) {
                     setTimeout(() => {
                         document.getElementById('swipePoster').src = data.movie.poster;
-                        document.querySelector('.info h3').textContent = data.movie.title;
+                        document.querySelector('.info h2').textContent = data.movie.title;
                         document.querySelectorAll('.info p')[0].textContent = `(${data.movie.year})`;
                         document.querySelectorAll('.info p')[1].textContent = `⭐ Rating: ${data.movie.rating}`;
                         document.querySelectorAll('.info p')[2].textContent = `Genres: ${data.movie.genres.join(', ')}`;

@@ -18,7 +18,7 @@
         .movie-title { font-size: 3rem; margin: 0 0 var(--spacing-xs) 0; color: var(--text-primary); font-weight: 800; line-height: 1.1; }
 
         .movie-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); margin-bottom: var(--spacing-md); font-size: 1rem; color: var(--text-secondary); }
-        .rating-badge { background: linear-gradient(135deg, var(--primary), var(--accent)); color: #fff; font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; box-shadow: var(--shadow-sm); }
+        .rating-badge { background: var(--primary-strong); color: var(--text-primary); font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; box-shadow: var(--shadow-sm); }
 
         .movie-plot { font-size: 1.1rem; line-height: 1.7; color: var(--text-secondary); margin-bottom: var(--spacing-lg); background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border-left: 4px solid var(--primary); }
 
@@ -38,12 +38,12 @@
         .interaction-title { font-size: 1.2rem; color: var(--text-primary); margin: 0; }
         .rating-form { display: flex; align-items: center; gap: var(--spacing-sm); }
         .rating-form select { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-subtle); padding: 8px 12px; border-radius: var(--radius-sm); font-size: 1rem; outline: none; }
-        .rating-form button { background: var(--primary); color: #fff; border: none; padding: 8px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; transition: var(--transition-fast); }
-        .rating-form button:hover { background: var(--primary-hover); box-shadow: var(--shadow-glow); }
+        .rating-form button { background: var(--primary-strong); color: var(--text-primary); border: none; padding: 8px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; transition: var(--transition-fast); }
+        .rating-form button:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
 
         .flash-message { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); font-size: 0.9rem; border-left: 4px solid; }
-        .flash-message.success { background: rgba(46,204,113,0.1); color: #2ecc71; border-left-color: #2ecc71; }
-        .flash-message.error { background: rgba(231,76,60,0.1); color: #e74c3c; border-left-color: #e74c3c; }
+        .flash-message.success { background: rgba(46,204,113,0.1); color: var(--success); border-left-color: var(--success); }
+        .flash-message.error { background: rgba(231,76,60,0.1); color: var(--danger); border-left-color: var(--danger); }
 
         .backdrops { margin-top: var(--spacing-xl); }
         .backdrops-title { font-size: 1.75rem; margin-bottom: var(--spacing-md); position: relative; padding-bottom: 8px; }
@@ -58,22 +58,25 @@
             .movie-title { font-size: 2rem; text-align: center; }
             .movie-meta { justify-content: center; }
         }
+        @media (prefers-reduced-motion: reduce) {
+            .back-btn:hover, .backdrop-img:hover { transform: none; }
+        }
     </style>
 {% endblock %}
 {% block content %}
     <div class="main-content">
         <a href="{{ url_for('home') }}" class="back-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6"></path>
             </svg>
             Back to Recommendations
         </a>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <div class="flash-message {{ category }}">{{ message }}</div>
-            {% endfor %}
-        {% endwith %}
+        <div role="status" aria-live="polite">
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="flash-message {{ category }}">{{ message }}</div>
+        {% endfor %}
+        </div>
 
         <div class="movie-details">
             <div class="poster-container">
@@ -92,7 +95,7 @@
                 <div class="movie-meta">
                     {% if movie.imdbRating and movie.imdbRating != "N/A" %}
                     <span class="rating-badge">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="Rating" role="img">
                             <path d="M12 .587l3.668 7.431 8.332 1.209-6.001 5.853 1.416 8.262L12 18.897l-7.415 3.889 1.416-8.262-6.001-5.853 8.332-1.209L12 .587z"></path>
                         </svg>
                         {{ movie.imdbRating }}
@@ -137,7 +140,7 @@
 
                 {% if streaming and streaming|length > 0 %}
                 <div class="streaming-providers">
-                    <h3 class="streaming-title">Where to Watch</h3>
+                    <h2 class="streaming-title">Where to Watch</h2>
                     <div class="streaming-list">
                         {% for provider in streaming %}
                         <div class="provider-badge">{{ provider }}</div>
@@ -147,7 +150,7 @@
                 {% endif %}
 
                 <div class="interaction-card">
-                    <h3 class="interaction-title">Watched this? Let us know.</h3>
+                    <h2 class="interaction-title">Watched this? Let us know.</h2>
                     <form action="{{ url_for('rate_movie') }}" method="POST" class="rating-form">
                         <input type="hidden" name="imdb_id" value="{{ imdb_id }}">
                         <select name="rating" id="rating" aria-label="Your rating">

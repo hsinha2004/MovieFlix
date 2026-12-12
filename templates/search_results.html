@@ -20,11 +20,11 @@
         .movie-card:hover img { transform: scale(1.06); transition: transform 0.6s var(--ease-out); }
 
         .movie-info { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 55%, transparent 100%); padding: var(--spacing-md) var(--spacing-sm) var(--spacing-sm); transform: translateY(55%); opacity: 0; transition: transform var(--transition-smooth), opacity 0.3s ease; z-index: 2; }
-        .movie-card:hover .movie-info { transform: translateY(0); opacity: 1; }
+        .movie-card:hover .movie-info, .movie-card:focus-within .movie-info { transform: translateY(0); opacity: 1; }
         .movie-info h3 { margin: 0 0 3px 0; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
         .movie-info p { margin: 0; font-size: 0.85rem; color: var(--text-secondary); }
-        .more-info-btn { background: var(--primary); color: var(--text-primary); border: none; padding: 6px 14px; border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; font-size: 0.8rem; font-weight: 600; transition: var(--transition-fast); display: inline-block; margin-top: 10px; }
-        .more-info-btn:hover { background: var(--primary-hover); box-shadow: var(--shadow-glow); }
+        .more-info-btn { background: var(--primary-strong); color: var(--text-primary); border: none; padding: 6px 14px; border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; font-size: 0.8rem; font-weight: 600; transition: var(--transition-fast); display: inline-block; margin-top: 10px; }
+        .more-info-btn:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
 
         .placeholder { position: absolute; width: 100%; height: 100%; background: var(--surface); display: flex; align-items: center; justify-content: center; z-index: 1; }
         .spinner { width: 24px; height: 24px; border: 2px solid var(--primary); border-radius: 50%; border-top-color: transparent; animation: spin 0.8s linear infinite; }
@@ -37,18 +37,21 @@
             .movie-info { transform: translateY(0); opacity: 1; padding: 8px; }
             .movie-card:hover { transform: none; }
         }
+        @media (prefers-reduced-motion: reduce) {
+            .movie-card:hover, .movie-card:hover img, .back-btn:hover { transform: none; }
+        }
     </style>
 {% endblock %}
 {% block content %}
     <div class="main-content">
         <a href="{{ url_for('home') }}" class="back-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6"></path>
             </svg>
             Back to Recommendations
         </a>
 
-        <h2 class="section-title">Search Results for "{{ keyword }}"</h2>
+        <h1 class="section-title">Search Results for "{{ keyword }}"</h1>
 
         {% if movies %}
             <div class="movie-grid">

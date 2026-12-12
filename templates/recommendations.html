@@ -29,15 +29,15 @@
 
         /* Info overlay — Netflix-style slide up */
         .movie-info { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 55%, transparent 100%); padding: var(--spacing-md) var(--spacing-sm) var(--spacing-sm); transform: translateY(55%); opacity: 0; transition: transform var(--transition-smooth), opacity 0.3s ease; z-index: 2; }
-        .movie-card:hover .movie-info { transform: translateY(0); opacity: 1; }
+        .movie-card:hover .movie-info, .movie-card:focus-within .movie-info { transform: translateY(0); opacity: 1; }
         .movie-info h3 { margin: 0 0 3px 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
         .movie-info p { margin: 0; font-size: 0.78rem; color: var(--text-secondary); }
         .movie-actions { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
-        .more-info-btn { background: var(--primary); color: var(--text-primary); border: none; padding: 5px 12px; border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; font-size: 0.75rem; font-weight: 600; transition: var(--transition-fast); }
-        .more-info-btn:hover { background: var(--primary-hover); box-shadow: var(--shadow-glow); }
+        .more-info-btn { background: var(--primary-strong); color: var(--text-primary); border: none; padding: 5px 12px; border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; font-size: 0.75rem; font-weight: 600; transition: var(--transition-fast); }
+        .more-info-btn:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
         .feedback-buttons { display: flex; gap: 4px; }
         .like-btn, .dislike-btn { background: rgba(255,255,255,0.1); color: var(--text-primary); border: none; padding: 4px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; transition: var(--transition-fast); min-width: 28px; min-height: 28px; display: flex; align-items: center; justify-content: center; }
-        .like-btn:hover { background: rgba(46,204,113,0.3); transform: scale(1.2); }
+        .like-btn:hover, .like-btn:focus-visible { background: rgba(46,204,113,0.3); transform: scale(1.2); }
         .dislike-btn:hover { background: rgba(231,76,60,0.3); transform: scale(1.2); }
         .feedback-form { margin: 0; padding: 0; display: inline-flex; }
 
@@ -48,8 +48,8 @@
         /* Flash messages */
         .flash-messages { padding: 0 var(--spacing-lg); margin-bottom: var(--spacing-md); }
         .flash-message { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-sm); font-size: 0.9rem; border-left: 4px solid; }
-        .flash-message.success { background: rgba(46,204,113,0.1); color: #2ecc71; border-left-color: #2ecc71; }
-        .flash-message.error { background: rgba(231,76,60,0.1); color: #e74c3c; border-left-color: #e74c3c; }
+        .flash-message.success { background: rgba(46,204,113,0.1); color: var(--success); border-left-color: var(--success); }
+        .flash-message.error { background: rgba(231,76,60,0.1); color: var(--danger); border-left-color: var(--danger); }
 
         /* Animations */
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
@@ -66,7 +66,7 @@
         .empty-state { text-align: center; padding: var(--spacing-xl); color: var(--text-muted); }
         .empty-state h2 { font-size: 1.5rem; margin-bottom: var(--spacing-sm); color: var(--text-secondary); }
         .empty-state p { font-size: 1rem; margin-bottom: var(--spacing-lg); }
-        .empty-state a { display: inline-block; padding: 12px 28px; background: linear-gradient(135deg, var(--primary), var(--accent)); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-xl); font-weight: 700; font-size: 0.95rem; transition: var(--transition-fast); }
+        .empty-state a { display: inline-block; padding: 12px 28px; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-xl); font-weight: 700; font-size: 0.95rem; transition: var(--transition-fast); }
         .empty-state a:hover { transform: translateY(-3px); box-shadow: var(--shadow-glow); }
 
         @media (max-width: 768px) {
@@ -74,8 +74,13 @@
             .movie-card { min-width: 140px; width: 140px; }
             .movie-info { transform: translateY(0); opacity: 1; padding: 8px; }
             .movie-info h3 { font-size: 0.8rem; }
-            .movie-info p { font-size: 0.7rem; }
+            .movie-info p { font-size: 0.8rem; }
             .movie-card:hover { transform: none; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .section { animation: none; }
+            .movie-card:hover, .movie-card:hover img, .like-btn:hover, .dislike-btn:hover, .empty-state a:hover { transform: none; }
+            .movie-row { scroll-behavior: auto; }
         }
         @media (max-width: 480px) {
             .movie-card { min-width: 120px; width: 120px; }
@@ -85,9 +90,10 @@
 {% endblock %}
 {% block content %}
     <div class="main-content">
+        <h1 class="visually-hidden">Your recommendations</h1>
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
-                <div class="flash-messages">
+                <div class="flash-messages" role="status" aria-live="polite">
                     {% for category, message in messages %}
                         <div class="flash-message {{ category }}">{{ message }}</div>
                     {% endfor %}
