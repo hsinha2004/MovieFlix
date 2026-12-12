@@ -79,11 +79,10 @@ Open your browser and navigate to `http://127.0.0.1:5000` to begin.
 ├── app.py               # Core Flask application, auth routes, and AI logic
 ├── requirements.txt     # Locked production dependencies
 ├── wsgi.py              # Entry point for production servers (Gunicorn/Waitress)
-├── static/              # Assets, styles, and front-end scripts
-│   ├── style.css        # Unified modern CSS design system
-│   └── js/              # Interactivity handlers (swipe, search)
+├── test_app.py          # Self-check: python test_app.py
+├── static/              # Images (landing background)
 └── templates/           # Server-side HTML blueprints
-    ├── base.html        # Shared master template
+    ├── base.html        # Shared layout: design tokens, header, search
     ├── landing.html     # Cinematic brand landing page
     ├── login.html       # Profile login
     ├── register.html    # Profile registration
@@ -122,7 +121,7 @@ The engine leverages **Reinforcement Q-Learning**:
 
 ## 🔒 Production Security Checklist
 
--   [x] Session credentials cryptographically signed using AES-256.
+-   [x] Session cookies signed with `FLASK_SECRET_KEY` (required; the app will not start without it).
 -   [x] Cache invalidation automatically synced during taste transitions.
 -   [x] Local credentials stored using cryptographic password hashing (`pbkdf2:sha256`).
 -   [x] Database query security utilizing parameter binding to block SQL Injection vectors.

@@ -1,83 +1,9 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Discover — MovieFlix</title>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+{% extends 'base.html' %}
+{% block title %}Discover{% endblock %}
+{% block head %}
     <style>
-        :root {
-            --primary: #e63946;
-            --primary-hover: #ff4d5a;
-            --primary-glow: rgba(230, 57, 70, 0.25);
-            --accent: #f4a261;
-            --background: #0b0b14;
-            --surface: #14142b;
-            --surface-elevated: #1c1c3a;
-            --surface-glass: rgba(28, 28, 58, 0.8);
-            --text-primary: #f0f0f5;
-            --text-secondary: #a0a0bc;
-            --text-muted: #6b6b85;
-            --border-subtle: rgba(255, 255, 255, 0.06);
-            --radius-sm: 8px;
-            --radius-md: 14px;
-            --radius-lg: 22px;
-            --radius-xl: 32px;
-            --shadow-sm: 0 2px 8px rgba(0,0,0,0.25);
-            --shadow-md: 0 8px 24px rgba(0,0,0,0.35);
-            --shadow-lg: 0 16px 48px rgba(0,0,0,0.45);
-            --shadow-glow: 0 0 30px var(--primary-glow);
-            --spacing-xs: 6px;
-            --spacing-sm: 12px;
-            --spacing-md: 20px;
-            --spacing-lg: 32px;
-            --spacing-xl: 48px;
-            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-            --transition-fast: 0.2s var(--ease-out);
-            --transition-smooth: 0.4s var(--ease-out);
-        }
+        body { height: 100vh; overflow: hidden; }
 
-        *, *::before, *::after { box-sizing: border-box; }
-
-        body {
-            font-family: 'Inter', -apple-system, sans-serif;
-            background-color: var(--background);
-            color: var(--text-primary);
-            margin: 0;
-            padding: 0;
-            -webkit-font-smoothing: antialiased;
-            height: 100vh;
-            overflow: hidden;
-        }
-
-        h1, h2, h3, h4, h5, h6 {
-            font-family: 'Poppins', sans-serif;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-            margin: 0;
-        }
-
-        /* === SHARED HEADER (same as recommendations.html) === */
-        .header { background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-bottom: 1px solid var(--border-subtle); position: fixed; width: 100%; top: 0; z-index: 1000; }
-        .header-content { max-width: 1440px; margin: 0 auto; padding: 10px var(--spacing-lg); display: flex; align-items: center; gap: var(--spacing-md); }
-        .logo { font-family: 'Poppins', sans-serif; font-size: 1.5rem; font-weight: 800; background: linear-gradient(135deg, var(--primary), var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-decoration: none; letter-spacing: -0.03em; flex-shrink: 0; }
-        .nav-links { display: flex; gap: var(--spacing-md); margin-right: auto; }
-        .nav-link { color: var(--text-secondary); text-decoration: none; font-size: 0.9rem; font-weight: 500; transition: color var(--transition-fast); position: relative; padding: 4px 0; }
-        .nav-link::after { content:''; position:absolute; bottom:-2px; left:0; width:0; height:2px; background:var(--primary); transition:width var(--transition-smooth); border-radius:2px; }
-        .nav-link:hover { color: var(--text-primary); }
-        .nav-link:hover::after { width: 100%; }
-        .nav-link.active { color: var(--text-primary); }
-        .nav-link.active::after { width: 100%; }
-        .search-bar { display: flex; align-items: center; gap: 8px; }
-        .search-bar input { padding: 8px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-primary); font-size: 0.9rem; width: 220px; transition: var(--transition-fast); outline: none; }
-        .search-bar input::placeholder { color: var(--text-muted); }
-        .search-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); width: 280px; }
-        .search-bar button { padding: 8px 12px; background: var(--primary); color: var(--text-primary); border: none; border-radius: var(--radius-lg); cursor: pointer; transition: var(--transition-fast); display: flex; align-items: center; }
-        .search-bar button:hover { background: var(--primary-hover); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
-        .train-link { padding: 8px 18px; background: linear-gradient(135deg, var(--primary), #d62839); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-lg); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.04em; transition: var(--transition-fast); white-space: nowrap; border: none; }
-        .train-link:hover { transform: translateY(-2px); box-shadow: var(--shadow-glow); }
-
-        /* === SWIPE CONTENT === */
         .swipe-container {
             width: 100%;
             height: 100vh;
@@ -206,24 +132,7 @@
             border-radius: var(--radius-md);
         }
 
-        .status-message {
-            background: var(--surface-glass);
-            backdrop-filter: blur(12px);
-            color: var(--text-primary);
-            padding: var(--spacing-sm) var(--spacing-md);
-            border-radius: var(--radius-md);
-            border: 1px solid var(--border-subtle);
-            position: fixed; bottom: var(--spacing-md); left: 50%;
-            transform: translateX(-50%);
-            display: none; z-index: 1000; font-size: 0.9rem;
-        }
-
         @media (max-width: 768px) {
-            .header-content { padding: 8px var(--spacing-sm); gap: var(--spacing-sm); flex-wrap: wrap; }
-            .nav-links { gap: var(--spacing-sm); }
-            .search-bar input { width: 140px; }
-            .search-bar input:focus { width: 180px; }
-            .train-link { padding: 6px 14px; font-size: 0.8rem; }
             .card-container { width: 280px; height: 420px; }
             .info h3 { font-size: 1.1rem; }
             .info p { font-size: 0.85rem; }
@@ -231,27 +140,8 @@
             .swipe-overlay { font-size: 1.75rem; }
         }
     </style>
-</head>
-<body>
-    <!-- Shared header -->
-    <div class="header">
-        <div class="header-content">
-            <a href="{{ url_for('home') }}" class="logo">MovieFlix</a>
-            <div class="nav-links">
-                <a href="{{ url_for('home') }}" class="nav-link">Home</a>
-                <a href="{{ url_for('swipe') }}" class="nav-link active">Discover</a>
-            </div>
-            <div class="search-bar">
-                <input type="text" id="searchInput" name="q" placeholder="Search movies...">
-                <button onclick="searchMovies()" aria-label="Search">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                </button>
-            </div>
-            <a href="{{ url_for('swipe') }}" class="train-link">🎬 Train Recommendations</a>
-            <a href="{{ url_for('logout') }}" class="nav-link" style="margin-left: 10px;">Logout</a>
-        </div>
-    </div>
-
+{% endblock %}
+{% block content %}
     <div class="swipe-container">
         {% if movie %}
         <div class="card-container">
@@ -268,9 +158,13 @@
             </div>
         </div>
         <div class="swipe-buttons">
-            <div class="swipe-btn dislike-btn" id="dislikeBtn">✕</div>
-            <div class="swipe-btn like-btn" id="likeBtn">❤</div>
+            <div class="swipe-btn dislike-btn" id="dislikeBtn" role="button" aria-label="Dislike">✕</div>
+            <div class="swipe-btn like-btn" id="likeBtn" role="button" aria-label="Like">❤</div>
         </div>
+        <a href="{{ url_for('home') }}" class="back-button">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+            Back to Home
+        </a>
         {% else %}
         <div class="empty-state" style="text-align: center; padding: 20px; max-width: 400px; margin: 0 auto;">
             <h2 style="font-family: 'Poppins', sans-serif; font-size: 1.5rem; margin-bottom: 10px; color: var(--text-primary);">No Movies Available</h2>
@@ -280,42 +174,20 @@
             <a href="{{ url_for('home') }}" class="back-button" style="margin-top: 0;">Back to Home</a>
         </div>
         {% endif %}
-        
-        {% if movie %}
-        <a href="{{ url_for('home') }}" class="back-button">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
-            Back to Home
-        </a>
-        {% endif %}
     </div>
-    <div class="status-message" id="statusMessage"></div>
 
+    {% if movie %}
     <script>
         const card = document.getElementById('currentCard');
-        const likeBtn = document.getElementById('likeBtn');
-        const dislikeBtn = document.getElementById('dislikeBtn');
         const likeOverlay = document.getElementById('likeOverlay');
         const dislikeOverlay = document.getElementById('dislikeOverlay');
-        const statusMessage = document.getElementById('statusMessage');
 
         let startX = 0, startY = 0;
         let moveX = 0, moveY = 0;
         let isDragging = false;
-        let currentRotation = 0;
-        let initialCardX = 0;
         const swipeThreshold = 100;
-        let imdbId = '{{ movie.imdb_id }}';
+        let imdbId = {{ movie.imdb_id|tojson }};
         let isProcessingSwipe = false;
-
-        function showStatus(message, isError = false) {
-            statusMessage.textContent = message;
-            statusMessage.style.display = 'block';
-            statusMessage.style.backgroundColor = isError ? 'rgba(255,0,0,0.8)' : 'rgba(0,0,0,0.8)';
-            setTimeout(() => { statusMessage.style.display = 'none'; }, 3000);
-        }
-
-        const cardRect = card.getBoundingClientRect();
-        initialCardX = cardRect.left;
 
         card.addEventListener('touchstart', handleTouchStart);
         card.addEventListener('touchmove', handleTouchMove);
@@ -323,8 +195,8 @@
         card.addEventListener('mousedown', handleMouseDown);
         document.addEventListener('mousemove', handleMouseMove);
         document.addEventListener('mouseup', handleMouseUp);
-        likeBtn.addEventListener('click', () => handleSwipe('like'));
-        dislikeBtn.addEventListener('click', () => handleSwipe('dislike'));
+        document.getElementById('likeBtn').addEventListener('click', () => handleSwipe('like'));
+        document.getElementById('dislikeBtn').addEventListener('click', () => handleSwipe('dislike'));
 
         function handleTouchStart(e) {
             if (isProcessingSwipe) return;
@@ -399,13 +271,6 @@
             })
             .catch(error => { console.error('Fetch error:', error); window.location.href = '/swipe'; });
         }
-
-        function searchMovies() {
-            const q = document.getElementById('searchInput').value.trim();
-            if (q) window.location.href = "{{ url_for('search') }}?q=" + encodeURIComponent(q);
-            return false;
-        }
-        document.getElementById('searchInput').addEventListener('keypress', e => { if (e.key === 'Enter') searchMovies(); });
     </script>
-</body>
-</html>
+    {% endif %}
+{% endblock %}

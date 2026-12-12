@@ -2,7 +2,6 @@ from flask import Flask, render_template, request, redirect, url_for, jsonify, m
 import json
 import logging
 import numpy as np
-from collections import defaultdict
 import random
 import sqlite3
 import requests
@@ -18,8 +17,6 @@ http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64;
 
 from functools import lru_cache
 from datetime import datetime
-import gzip
-from io import BytesIO
 import time
 
 import os
@@ -30,36 +27,16 @@ env_path = os.path.join(basedir, '.env')
 load_dotenv(env_path)
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "fallback_secret_key")
+app.secret_key = os.environ["FLASK_SECRET_KEY"]  # no fallback: a public default lets anyone forge logins
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 app.config['TEMPLATES_AUTO_RELOAD'] = False
-
-def gzip_response(response):
-    accept_encoding = request.headers.get('Accept-Encoding', '')
-    if 'gzip' not in accept_encoding.lower():
-        return response
-    if (response.status_code < 200 or response.status_code >= 300 or 'Content-Encoding' in response.headers):
-        return response
-    response.direct_passthrough = False
-    if response.data:
-        gzip_buffer = BytesIO()
-        with gzip.GzipFile(mode='wb', fileobj=gzip_buffer) as gzip_file:
-            gzip_file.write(response.data)
-        response.data = gzip_buffer.getvalue()
-        response.headers['Content-Encoding'] = 'gzip'
-        response.headers['Content-Length'] = len(response.data)
-        response.headers['Vary'] = 'Accept-Encoding'
-    return response
 
 @app.after_request
 def add_cache_headers(response):
     if response.status_code >= 400:
         return response
-    response = gzip_response(response)
     if request.path.startswith('/static/'):
         response.headers['Cache-Control'] = 'public, max-age=86400'
-    elif request.path.startswith('/movie/') or request.path == '/':
-        response.headers['Cache-Control'] = 'public, max-age=3600'
     response.headers['X-Response-Time'] = f"{time.time() - request.start_time:.4f}s"
     return response
 
@@ -82,13 +59,13 @@ TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/w342"
 
-q_table = defaultdict(lambda: defaultdict(lambda: np.zeros(len(GENRES) + 3)))
 movie_vectors = {}
 movie_cache = {}
+GENRE_ALIASES = {"Science Fiction": "Sci-Fi"}  # TMDB name -> our name
 
 @lru_cache(maxsize=1000)
 def get_movie_vector_from_genres(genres_tuple):
-    genres = list(genres_tuple)
+    genres = [GENRE_ALIASES.get(g, g) for g in genres_tuple]
     return np.array([1 if g in genres else 0 for g in GENRES])
 
 def get_movie_vector(movie):
@@ -355,107 +332,35 @@ def format_movie(movie):
         logger.error(f"Error in format_movie for {imdb_id}: {e}")
         return None
 
-def load_q_table():
-    expected_shape = (len(GENRES) + 3,)
-    q_values = defaultdict(lambda: defaultdict(lambda: np.zeros(expected_shape)))
+VECTOR_LEN = len(GENRES) + 3
+
+def load_user_q_values(user_id):
+    """All stored Q-vectors for one user. Read from the DB so every worker process agrees."""
+    rows = []
     try:
         with sqlite3.connect(DB_PATH) as conn:
-            cursor = conn.execute("SELECT user_id, imdb_id, q_values FROM q_table_users")
-            invalid_entries = []
-            for user_id, imdb_id, values in cursor.fetchall():
-                try:
-                    q_array = np.array(json.loads(values))
-                    if q_array.shape != expected_shape:
-                        logger.warning(f"Invalid shape for {imdb_id}: expected {expected_shape}, got {q_array.shape}")
-                        invalid_entries.append((user_id, imdb_id))
-                    else:
-                        q_values[user_id][imdb_id] = q_array
-                except Exception as e:
-                    logger.error(f"Error parsing Q-values for {imdb_id}: {e}")
-                    invalid_entries.append((user_id, imdb_id))
-
-            if invalid_entries:
-                logger.warning(f"Removing {len(invalid_entries)} invalid Q-table entries")
-                for uid, mid in invalid_entries:
-                    conn.execute("DELETE FROM q_table_users WHERE user_id = ? AND imdb_id = ?", (uid, mid))
-                conn.commit()
-    except sqlite3.OperationalError:
-        pass  # Table might not exist yet on fresh DB
+            for (values,) in conn.execute("SELECT q_values FROM q_table_users WHERE user_id = ?", (user_id,)):
+                q = np.array(json.loads(values))
+                if q.shape == (VECTOR_LEN,):
+                    rows.append(q)
     except Exception as e:
-        logger.error(f"Error loading Q-table: {e}")
-    return q_values
+        logger.error(f"Error loading Q-values for user {user_id}: {e}")
+    return rows
 
-def save_q_table(q_table, user_id, imdb_id):
-    try:
-        if user_id not in q_table or imdb_id not in q_table[user_id]:
-            return
-            
-        with sqlite3.connect(DB_PATH) as conn:
-            q_values = q_table[user_id][imdb_id]
-            if isinstance(q_values, np.ndarray):
-                q_values_list = q_values.tolist()
-            else:
-                q_values_list = list(q_values)
-                
-            conn.execute("INSERT OR REPLACE INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
-                         (user_id, imdb_id, json.dumps(q_values_list)))
-            conn.commit()
-    except Exception as e:
-        logger.error(f"Error saving Q-table for {imdb_id}: {e}")
-
-def fetch_movies(keyword, pages=2):
-    all_movies = []
-    
-    try:
-        for page in range(1, pages + 1):
-            params = {
-                'api_key': TMDB_API_KEY,
-                'query': keyword,
-                'page': page
-            }
-            response = http_session.get(f"{TMDB_BASE_URL}/search/movie", params=params, timeout=5)
-            if response.status_code == 200:
-                data = response.json()
-                tmdb_movies = data.get('results', [])
-                for movie in tmdb_movies:
-                    movie['imdb_id'] = movie.get('imdb_id', f"tmdb_{movie['id']}")
-                    movie['imdbID'] = movie['imdb_id']
-                    all_movies.append(movie)
-    except Exception as e:
-        logger.error(f"Error fetching movies from TMDB for keyword '{keyword}': {e}")
-
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            current_time = int(datetime.now().timestamp())
-            cache_key = f"{keyword}_pages{pages}"
-            conn.execute(
-                "INSERT OR REPLACE INTO search_cache (query, results, timestamp) VALUES (?, ?, ?)",
-                (cache_key, json.dumps(all_movies), current_time)
-            )
-            conn.commit()
-    except Exception as e:
-        logger.error(f"Error caching search results for '{keyword}' with {pages} pages: {e}")
-
-    return all_movies
-
-popular_movies_cache = {}
-POPULAR_MOVIES_CACHE_DURATION = 3600
+def update_q(user_id, imdb_id, reward):
+    """Add reward * movie vector to the user's stored Q-vector for this movie."""
+    delta = get_movie_vector({'imdbID': imdb_id}) * reward
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT q_values FROM q_table_users WHERE user_id = ? AND imdb_id = ?",
+                           (user_id, imdb_id)).fetchone()
+        existing = np.array(json.loads(row[0])) if row else np.zeros(VECTOR_LEN)
+        if existing.shape != (VECTOR_LEN,):
+            existing = np.zeros(VECTOR_LEN)
+        conn.execute("INSERT OR REPLACE INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
+                     (user_id, imdb_id, json.dumps((existing + delta).tolist())))
 
 def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
-    if exclude_imdb_ids is None:
-        exclude_imdb_ids = set()
-    elif not isinstance(exclude_imdb_ids, set):
-        exclude_imdb_ids = set(exclude_imdb_ids)
-
-    cache_key = f"popular_{limit}_{hash(frozenset(exclude_imdb_ids))}"
-    current_time = int(datetime.now().timestamp())
-    if cache_key in popular_movies_cache and 'timestamp' in popular_movies_cache[cache_key]:
-        if current_time - popular_movies_cache[cache_key]['timestamp'] < POPULAR_MOVIES_CACHE_DURATION:
-            cached_movies = popular_movies_cache[cache_key]['movies']
-            filtered_movies = [m for m in cached_movies if m.get('imdb_id') not in exclude_imdb_ids]
-            if len(filtered_movies) >= min(limit, len(cached_movies) - len(exclude_imdb_ids)):
-                return filtered_movies[:limit]
-
+    exclude_imdb_ids = set(exclude_imdb_ids or ())
     all_movies = []
     try:
         params = {
@@ -496,14 +401,9 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
         except Exception as e:
             logger.error(f"Error formatting movie {movie.get('imdb_id')}: {str(e)}")
 
-    if formatted_movies:
-        popular_movies_cache[cache_key] = {
-            'movies': formatted_movies,
-            'timestamp': current_time
-        }
     return formatted_movies[:limit]
 
-recommendations_cache = {}
+recommendations_cache = {}  # user_id -> {'sections', 'timestamp'}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
 
 def _get_seen_and_disliked():
@@ -569,14 +469,8 @@ def _score_candidates(candidates, genre_preference, disliked_titles):
 
 def _get_genre_preference():
     """Compute genre preference vector from Q-table. Returns None if no valid data."""
-    user_id = session.get('user_id', 1)
-    if user_id not in q_table or not q_table[user_id]:
-        return None
-    expected_shape = (len(GENRES) + 3,)
-    valid = [q_table[user_id][k] for k in q_table[user_id] if isinstance(q_table[user_id][k], np.ndarray) and q_table[user_id][k].shape == expected_shape]
-    if not valid:
-        return None
-    return np.sum(valid, axis=0)
+    valid = load_user_q_values(session.get('user_id', 1))
+    return np.sum(valid, axis=0) if valid else None
 
 def _get_top_genres(genre_preference, n=3):
     """Return top N genre names from preference vector."""
@@ -584,81 +478,47 @@ def _get_top_genres(genre_preference, n=3):
     genre_scores.sort(key=lambda x: x[1], reverse=True)
     return [g for g, s in genre_scores[:n] if s > 0]
 
+GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53}
+
+def _fetch_section(path, params, limit, exclude_ids):
+    """Fetch a TMDB movie list, skipping excluded ids; adds shown ids to exclude_ids."""
+    results = []
+    try:
+        resp = http_session.get(f"{TMDB_BASE_URL}{path}", params={'api_key': TMDB_API_KEY, **params}, timeout=5)
+        if resp.status_code == 200:
+            for m in resp.json().get('results', []):
+                imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
+                if imdb_id in exclude_ids: continue
+                m['imdbID'] = m['imdb_id'] = imdb_id
+                fmt = format_movie(m)
+                if fmt and fmt.get('poster') != 'N/A':
+                    results.append(fmt)
+                    exclude_ids.add(imdb_id)
+                if len(results) >= limit: break
+        else:
+            logger.error(f"TMDB {path} returned {resp.status_code}")
+    except Exception as e:
+        logger.error(f"TMDB {path} failed: {e}")
+    return results
+
 def _fetch_genre_section(genre_name, limit=12, exclude_ids=None):
-    if exclude_ids is None: exclude_ids = set()
-    genre_mapping = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53}
-    genre_id = genre_mapping.get(genre_name, 28)
-    results = []
-    try:
-        resp = http_session.get(f"{TMDB_BASE_URL}/discover/movie",
-            params={'api_key': TMDB_API_KEY, 'with_genres': genre_id, 'sort_by': 'popularity.desc', 'vote_count.gte': 100, 'page': random.randint(1, 10)}, timeout=5)
-        if resp.status_code == 200:
-            for m in resp.json().get('results', []):
-                imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
-                if imdb_id in exclude_ids: continue
-                m['imdbID'] = imdb_id
-                m['imdb_id'] = imdb_id
-                fmt = format_movie(m)
-                if fmt and fmt.get('poster') != 'N/A':
-                    results.append(fmt)
-                    exclude_ids.add(imdb_id)
-                if len(results) >= limit: break
-    except Exception as e: pass
-    return results
-
-def _fetch_top_rated(limit=12, exclude_ids=None):
-    if exclude_ids is None: exclude_ids = set()
-    results = []
-    try:
-        resp = http_session.get(f"{TMDB_BASE_URL}/movie/top_rated",
-            params={'api_key': TMDB_API_KEY, 'page': 1}, timeout=5)
-        if resp.status_code == 200:
-            for m in resp.json().get('results', []):
-                imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
-                if imdb_id in exclude_ids: continue
-                m['imdbID'] = imdb_id
-                m['imdb_id'] = imdb_id
-                fmt = format_movie(m)
-                if fmt and fmt.get('poster') != 'N/A':
-                    results.append(fmt)
-                    exclude_ids.add(imdb_id)
-                if len(results) >= limit: break
-    except Exception as e: pass
-    return results
-
-def _fetch_recent_releases(limit=12, exclude_ids=None):
-    if exclude_ids is None: exclude_ids = set()
-    results = []
-    try:
-        resp = http_session.get(f"{TMDB_BASE_URL}/trending/movie/week",
-            params={'api_key': TMDB_API_KEY, 'page': 1}, timeout=5)
-        if resp.status_code == 200:
-            for m in resp.json().get('results', []):
-                imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
-                if imdb_id in exclude_ids: continue
-                m['imdbID'] = imdb_id
-                m['imdb_id'] = imdb_id
-                fmt = format_movie(m)
-                if fmt and fmt.get('poster') != 'N/A':
-                    results.append(fmt)
-                    exclude_ids.add(imdb_id)
-                if len(results) >= limit: break
-    except Exception as e: pass
-    return results
+    return _fetch_section('/discover/movie', {'with_genres': GENRE_IDS.get(genre_name, 28), 'sort_by': 'popularity.desc',
+                          'vote_count.gte': 100, 'page': random.randint(1, 10)}, limit, exclude_ids if exclude_ids is not None else set())
 
 def build_home_sections():
+    user_id = session.get('user_id', 1)
     try:
         current_time = int(datetime.now().timestamp())
-        if 'sections' in recommendations_cache and 'timestamp' in recommendations_cache:
-            if current_time - recommendations_cache['timestamp'] < RECOMMENDATIONS_CACHE_DURATION:
-                return recommendations_cache['sections']
+        cached = recommendations_cache.get(user_id)
+        if cached and current_time - cached['timestamp'] < RECOMMENDATIONS_CACHE_DURATION:
+            return cached['sections']
 
         seen_ids, disliked_titles = _get_seen_and_disliked()
         genre_pref = _get_genre_preference()
         all_shown_ids = set(seen_ids)
         sections = []
 
-        trending = _fetch_recent_releases(limit=12, exclude_ids=all_shown_ids)
+        trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
         if trending:
             sections.append({'title': 'Trending Now', 'movies': trending})
 
@@ -691,7 +551,7 @@ def build_home_sections():
                 if len(genre_movies) >= 4:
                     sections.append({'title': f'Best in {genre}', 'movies': genre_movies})
 
-        top_rated = _fetch_top_rated(limit=12, exclude_ids=all_shown_ids)
+        top_rated = _fetch_section('/movie/top_rated', {'page': 1}, 12, all_shown_ids)
         if top_rated:
             sections.append({'title': 'All-Time Favorites', 'movies': top_rated})
 
@@ -699,8 +559,7 @@ def build_home_sections():
             popular = fetch_popular_movies(20)
             if popular: sections.append({'title': 'Popular Movies', 'movies': popular})
 
-        recommendations_cache['sections'] = sections
-        recommendations_cache['timestamp'] = current_time
+        recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:
         logger.error(f"Error building home sections: {e}")
@@ -741,10 +600,6 @@ def init_db():
                         (imdb_id TEXT PRIMARY KEY,
                          details TEXT,
                          timestamp INTEGER)''')
-        conn.execute('''CREATE TABLE IF NOT EXISTS search_cache
-                        (query TEXT PRIMARY KEY,
-                         results TEXT,
-                         timestamp INTEGER)''')
         conn.execute('''CREATE TABLE IF NOT EXISTS ratings
                         (id INTEGER PRIMARY KEY,
                          user_id TEXT,
@@ -757,24 +612,18 @@ def init_db():
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute('CREATE INDEX IF NOT EXISTS idx_preferences_imdb_id ON preferences(imdb_id)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_movie_cache_timestamp ON movie_cache(timestamp)')
-        conn.execute('CREATE INDEX IF NOT EXISTS idx_search_cache_timestamp ON search_cache(timestamp)')
+        conn.execute('DROP TABLE IF EXISTS search_cache')  # was never read
         conn.commit()
-
-    global q_table
-    q_table = load_q_table()
-
 
     try:
         current_time = int(datetime.now().timestamp())
         with sqlite3.connect(DB_PATH) as conn:
-            conn.execute("DELETE FROM search_cache WHERE timestamp < ?", (current_time - 604800,))
             conn.execute("DELETE FROM movie_cache WHERE timestamp < ?", (current_time - 2592000,))
             conn.commit()
     except Exception as e:
         logger.error(f"Error cleaning up cache: {e}")
 
-    logger.info(f"Database initialized. {len(movie_vectors)} movie vectors precomputed.")
-    logger.info(f"Loaded {len(q_table)} Q-table entries.")
+    logger.info("Database initialized.")
 
 
 def login_required(f):
@@ -871,7 +720,7 @@ def get_swipe_movie(exclusion_list):
 @app.route('/swipe', methods=['GET', 'POST'])
 @login_required
 def swipe():
-    recommendations_cache.clear()
+    recommendations_cache.pop(session['user_id'], None)
 
     if request.method == 'POST':
         if 'imdb_id' not in request.form or 'action' not in request.form:
@@ -890,13 +739,7 @@ def swipe():
                 conn.commit()
                 logger.debug(f"Successfully saved swipe: {action} on {imdb_id}")
 
-            movie_obj = {'imdbID': imdb_id}
-            movie_vec = get_movie_vector(movie_obj)
-            reward = 1 if action == 'like' else -1
-            user_id = session.get('user_id', 1)
-            existing_q = q_table[user_id][imdb_id] if imdb_id in q_table[user_id] else np.zeros(len(GENRES) + 3)
-            q_table[user_id][imdb_id] = existing_q + (movie_vec * reward)
-            save_q_table(q_table, user_id, imdb_id)
+            update_q(user_id, imdb_id, 1 if action == 'like' else -1)
 
             recently_shown = session.get('recently_shown', [])
             if imdb_id in recently_shown:
@@ -950,10 +793,13 @@ def swipe():
         return render_template('swipe.html', movie=None)
     except Exception as e:
         logger.error(f"Error in swipe route: {str(e)}")
-        return render_template('error.html', error=str(e))
+        return render_template('error.html', message="Couldn't load the next movie. Please try again.")
+
 @app.route('/feedback', methods=['POST'])
+@login_required
 def feedback():
-    recommendations_cache.clear()
+    user_id = session['user_id']
+    recommendations_cache.pop(user_id, None)
     imdb_id = request.form.get('imdb_id')
     action = request.form.get('action')
 
@@ -968,18 +814,12 @@ def feedback():
 
     try:
         with sqlite3.connect(DB_PATH) as conn:
-            conn.execute("INSERT INTO preferences (imdb_id, action) VALUES (?, ?)",
-                         (imdb_id, normalized_action))
+            conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)",
+                         (user_id, imdb_id, normalized_action))
             conn.commit()
             logger.debug(f"Successfully saved feedback: {normalized_action} on {imdb_id}")
 
-        movie_obj = {'imdbID': imdb_id}
-        movie_vec = get_movie_vector(movie_obj)
-        reward = 1 if normalized_action == 'like' else -1
-        user_id = session.get('user_id', 1)
-        existing_q = q_table[user_id][imdb_id] if imdb_id in q_table[user_id] else np.zeros(len(GENRES) + 3)
-        q_table[user_id][imdb_id] = existing_q + (movie_vec * reward)
-        save_q_table(q_table, user_id, imdb_id)
+        update_q(user_id, imdb_id, 1 if normalized_action == 'like' else -1)
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return jsonify({'success': True, 'refresh': True})
@@ -992,68 +832,60 @@ def feedback():
         return "Database error", 500
 
 @app.route('/rate', methods=['POST'])
+@login_required
 def rate_movie():
-    user_id = session.get('user_id', 'default_user')
+    user_id = session['user_id']
     imdb_id = request.form.get('imdb_id')
     rating = request.form.get('rating')
 
     if not imdb_id or not rating:
         flash("Error: Missing rating or movie ID.", "error")
-        return redirect(request.referrer or url_for('home'))
+        return redirect(url_for('home'))
+    back = url_for('movie_details', imdb_id=imdb_id)
 
     try:
         rating = int(rating)
         if rating < 1 or rating > 5:
             flash("Error: Rating must be between 1 and 5.", "error")
-            return redirect(request.referrer or url_for('home'))
+            return redirect(back)
 
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("INSERT INTO ratings (user_id, imdb_id, rating) VALUES (?, ?, ?)",
                          (user_id, imdb_id, rating))
             conn.commit()
 
-        movie_vec = get_movie_vector({'imdbID': imdb_id})
-        reward = (rating - 3) / 2
-        user_id = session.get('user_id', 1)
-        existing_q = q_table[user_id][imdb_id] if imdb_id in q_table[user_id] else np.zeros(len(GENRES) + 3)
-        q_table[user_id][imdb_id] = existing_q + (movie_vec * reward)
-        save_q_table(q_table, user_id, imdb_id)
-        recommendations_cache.clear()
+        update_q(user_id, imdb_id, (rating - 3) / 2)
+        recommendations_cache.pop(user_id, None)
 
         flash("Thank you for rating the movie!", "success")
-        return redirect(request.referrer or url_for('home'))
+        return redirect(back)
     except (ValueError, sqlite3.Error) as e:
         logger.error(f"Error saving rating: {e}")
         flash("Error: Unable to save your rating. Please try again.", "error")
-        return redirect(request.referrer or url_for('home'))
+        return redirect(back)
 
 def get_recommendation_explanation(imdb_id):
     try:
         with sqlite3.connect(DB_PATH) as conn:
-            cursor = conn.execute("SELECT imdb_id, action FROM preferences")
-            preferences = cursor.fetchall()
+            liked_ids = [row[0] for row in conn.execute(
+                "SELECT DISTINCT imdb_id FROM preferences WHERE user_id = ? AND action = 'like'", (session['user_id'],))]
 
-        if not preferences:
+        if not liked_ids:
             return "This movie is popular among users right now."
 
-        movie = get_movie_details(imdb_id)
         movie_vec = get_movie_vector({'imdbID': imdb_id})
         genre_scores = movie_vec[:len(GENRES)]
         top_genres = [GENRES[i] for i in np.argsort(genre_scores)[-2:] if genre_scores[i] > 0]
 
         liked_genres = []
-        for pref_id, action in preferences:
-            if action == 'like':
-                liked_movie = get_movie_details(pref_id)
-                liked_vec = get_movie_vector({'imdbID': pref_id})
-                liked_genres.extend([GENRES[i] for i in range(len(GENRES)) if liked_vec[i] > 0])
+        for pref_id in liked_ids:
+            liked_vec = get_movie_vector({'imdbID': pref_id})
+            liked_genres.extend([GENRES[i] for i in range(len(GENRES)) if liked_vec[i] > 0])
 
         common_genres = set(top_genres) & set(liked_genres)
         if common_genres:
             return f"We recommend this movie because you enjoyed other {', '.join(common_genres)} movies."
 
-        if movie_vec[-1] > 0:
-            return "We recommend this movie because you liked other movies by the same director."
         if movie_vec[-2] > 0.8:
             return "We recommend this movie because you seem to enjoy recent releases."
         if movie_vec[-3] > 0.8:
@@ -1065,6 +897,7 @@ def get_recommendation_explanation(imdb_id):
         return "Recommended based on popularity."
 
 @app.route('/search')
+@login_required
 def search():
     keyword = request.args.get('q', '')
     if not keyword:
@@ -1097,6 +930,7 @@ def search():
         return render_template('error.html', message="An error occurred while searching. Please try again.")
 
 @app.route('/movie/<imdb_id>')
+@login_required
 def movie_details(imdb_id):
     try:
         details = get_movie_details(imdb_id)
@@ -1123,6 +957,7 @@ def movie_details(imdb_id):
         streaming_data = get_streaming_providers(details.get('Title', ''), imdb_id=imdb_id)
         return render_template('movie_details.html',
                                movie=details,
+                               imdb_id=imdb_id,
                                explanation=explanation,
                                poster_base_url=poster_base_url,
                                streaming=streaming_data)
