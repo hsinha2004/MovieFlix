@@ -1,5 +1,5 @@
 """Self-check for scoring and per-user isolation. Run: python test_app.py (no network needed)."""
-import os, tempfile
+import logging, os, sys, tempfile
 import numpy as np
 from flask import Response
 
@@ -8,6 +8,8 @@ import app as m
 m.DB_PATH = os.path.join(tempfile.mkdtemp(), "test.db")
 m.init_db()
 m.app.config['TESTING'] = True
+assert m.app.config['SESSION_COOKIE_SECURE'] and m.app.config['SESSION_COOKIE_SAMESITE'] == 'Lax'
+m.app.config['SESSION_COOKIE_SECURE'] = False  # the test client speaks plain http
 
 # Genre vector: TMDB's "Science Fiction" must count as our "Sci-Fi"
 vec = m.get_movie_vector({'imdbID': 'tmdb_1', 'Genre': 'Science Fiction, Action'})
@@ -113,6 +115,42 @@ assert auth('/login', 'twin', 'second').status_code == 302
 with m.sqlite3.connect(m.DB_PATH) as conn:
     conn.execute("UPDATE login_attempts SET at = at - ?", (m.LOGIN_LOCK_SECONDS,))
 assert auth('/login', 'Newbie_1', 'long enough').status_code == 302
+
+# Forms from other websites are refused and change nothing; our own still work
+with client.session_transaction() as s:
+    s['user_id'] = 10
+for headers, status in [({'Sec-Fetch-Site': 'cross-site'}, 403), ({'Sec-Fetch-Site': 'same-site'}, 403),
+                        ({'Origin': 'https://evil.example'}, 403), ({'Origin': 'null'}, 403),
+                        ({'Sec-Fetch-Site': 'same-origin'}, 302), ({'Origin': 'http://localhost'}, 302)]:
+    react('undo')
+    r = client.post('/feedback', data={'imdb_id': 'tmdb_2', 'action': 'like'}, headers=headers)
+    assert r.status_code == status and horror(10) == (status == 302), (headers, r.status_code, horror(10))
+assert client.get('/logout').status_code == 405   # an image tag on another site can't log you out
+assert client.post('/logout', headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+assert client.get('/movie/tmdb_2').status_code != 302   # still logged in
+assert client.post('/logout').status_code == 302 and client.get('/swipe').status_code == 302
+
+# The TMDB key never reaches the logs, tracebacks included
+m.TMDB_API_KEY = 'secret123'
+try:
+    raise ValueError('GET /3/movie/1?api_key=secret123 failed')
+except ValueError:
+    record = m.logger.makeRecord('app', 40, 'f', 1, 'url %s', ('?api_key=secret123',), sys.exc_info())
+for handler in logging.getLogger().handlers:
+    assert 'secret123' not in handler.format(record) and 'ValueError' in handler.format(record)
+
+# Disliking many 8/10 films must not push good films below bad ones
+i = m.GENRES.index
+for n in range(10):
+    m.movie_vectors[f'tmdb_9{n}'] = np.concatenate([np.eye(12)[i('Drama')], [0.8, 1, 0]])
+    m.update_q(11, f'tmdb_9{n}', -1)
+pref = np.sum(m.load_user_q_values(11), axis=0)
+ranked = [mv['title'] for _, mv in m._score_candidates([
+    {'imdb_id': 'tmdb_21', 'title': 'bad comedy', 'Genre': 'Comedy', 'vote_average': 5.0, 'release_date': '2010-01-01'},
+    {'imdb_id': 'tmdb_22', 'title': 'good drama', 'Genre': 'Drama', 'vote_average': 9.0, 'release_date': '2010-01-01'},
+    {'imdb_id': 'tmdb_23', 'title': 'good comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2010-01-01'},
+    {'imdb_id': 'tmdb_24', 'title': 'good new comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2025-01-01'}], pref, [])]
+assert ranked == ['good new comedy', 'good comedy', 'bad comedy', 'good drama'], ranked
 
 # Personal pages are not marked publicly cacheable
 with m.app.test_request_context('/'):

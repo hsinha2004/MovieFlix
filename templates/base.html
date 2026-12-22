@@ -64,6 +64,7 @@
         .logo { font-family: 'Poppins', sans-serif; font-size: var(--text-lg); font-weight: 800; background: linear-gradient(135deg, var(--primary), var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-decoration: none; letter-spacing: -0.03em; flex-shrink: 0; }
         .nav-links { display: flex; gap: var(--spacing-md); margin-right: auto; }
         .nav-link { color: var(--text-secondary); text-decoration: none; font-size: var(--text-sm); font-weight: 500; transition: color var(--transition-fast); position: relative; padding: 4px 0; }
+        button.nav-link { background: none; border: 0; cursor: pointer; line-height: inherit; }
         .nav-link::after { content:''; position:absolute; bottom:-2px; left:0; width:0; height:2px; background:var(--primary); transition:width var(--transition-smooth); border-radius:2px; }
         .nav-link:hover, .nav-link.active { color: var(--text-primary); }
         .nav-link:hover::after, .nav-link.active::after { width: 100%; }
@@ -73,6 +74,9 @@
         .search-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); width: 280px; }
         .search-bar button { padding: 8px 12px; background: var(--primary-strong); color: var(--text-primary); border: none; border-radius: var(--radius-lg); cursor: pointer; transition: var(--transition-fast); display: flex; align-items: center; }
         .search-bar button:hover { background: var(--primary-deep); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
+
+        .credits { position: relative; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: var(--spacing-md); font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
+        .credits img { display: block; height: 14px; }
 
         .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1100; max-width: calc(100vw - 32px); padding: 12px 20px; background: var(--text-primary); color: var(--background); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 600; box-shadow: var(--shadow-md); }
         .toast:empty { opacity: 0; padding: 0; }
@@ -111,7 +115,7 @@
                     </button>
                 </form>
             </div>
-            <a href="{{ url_for('logout') }}" class="nav-link">Log out</a>
+            <form action="{{ url_for('logout') }}" method="post" style="margin: 0;"><button class="nav-link">Log out</button></form>
             {% else %}
             <a href="{{ url_for('login') }}" class="nav-link" style="margin-left: auto;">Sign in</a>
             {% endif %}
@@ -136,5 +140,9 @@
     <main>
     {% block content %}{% endblock %}
     </main>
+    <footer class="credits" aria-label="Credits">
+        <a href="https://www.themoviedb.org"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB"></a>
+        <span>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span>
+    </footer>
 </body>
 </html>

@@ -10,6 +10,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
+from urllib.parse import urlsplit
 
 http_session = requests.Session()
 retries = Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504])
@@ -31,9 +32,12 @@ app = Flask(__name__)
 app.secret_key = os.environ["FLASK_SECRET_KEY"]  # no fallback: a public default lets anyone forge logins
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 app.config['TEMPLATES_AUTO_RELOAD'] = False
+app.config['SESSION_COOKIE_SECURE'] = True  # browsers still accept it on http://127.0.0.1
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 @app.after_request
 def add_cache_headers(response):
+    response.headers['Strict-Transport-Security'] = 'max-age=31536000'  # never fall back to plain HTTP
     if response.status_code >= 400:
         return response
     if request.path.startswith('/static/'):
@@ -45,7 +49,29 @@ def add_cache_headers(response):
 def before_request():
     request.start_time = time.time()
 
+@app.before_request
+def block_cross_site_posts():
+    """Refuse forms sent by other websites. Browsers set these two headers themselves, so a page can't fake them."""
+    if request.method != 'POST':
+        return
+    site, origin = request.headers.get('Sec-Fetch-Site'), request.headers.get('Origin')
+    if site:
+        allowed = site in ('same-origin', 'none')
+    else:  # older browser; no Origin either means it isn't a browser
+        allowed = not origin or urlsplit(origin).netloc == request.host
+    if not allowed:
+        return render_template('error.html', title="That request came from another site",
+                               message="Nothing was changed. Open MovieFlix and try again from there."), 403
+
+class HideKeyFormatter(logging.Formatter):
+    """TMDB takes the key in the URL, so its errors quote it. Hides it in every log line, tracebacks included."""
+    def format(self, record):
+        text = super().format(record)
+        return text.replace(TMDB_API_KEY, '[key hidden]') if TMDB_API_KEY else text
+
 logging.basicConfig(level=logging.INFO)
+for handler in logging.getLogger().handlers:
+    handler.setFormatter(HideKeyFormatter(logging.BASIC_FORMAT))
 logger = logging.getLogger(__name__)
 logging.getLogger('urllib3').setLevel(logging.WARNING)
 
@@ -435,23 +461,27 @@ def _get_seen_and_disliked():
 
 def _score_candidates(candidates, genre_preference, disliked_titles):
     stop_words = {'the', 'and', 'of', 'a', 'an', 'in', 'to', 'for', 'is', 'it'}
+    # Genres only: disliking a few well-rated films must not count against every well-rated film.
+    # Scaled to at most 1 per genre, so the boosts below keep their weight however much someone has rated.
+    taste = genre_preference[:len(GENRES)]
+    taste = taste / max(1, np.abs(taste).max())
     scored = []
     for movie in candidates:
         try:
             imdb_id = movie.get('imdb_id') or movie.get('imdbID')
             movie_vec = get_movie_vector(movie)
-            score = float(np.dot(movie_vec, genre_preference))
+            score = float(np.dot(movie_vec[:len(GENRES)], taste))
 
             # Boost recent movies (Netflix-style: favor recent content)
             year_str = movie.get('year', '') or movie.get('release_date', '')[:4] if movie.get('release_date') else ''
             try:
                 year = int(str(year_str)[:4])
                 if year >= 2024:
-                    score *= 1.5  # Strong boost for very recent
+                    score += 0.5  # Strong boost for very recent
                 elif year >= 2020:
-                    score *= 1.25  # Moderate boost
+                    score += 0.25  # Moderate boost
                 elif year >= 2015:
-                    score *= 1.1
+                    score += 0.1
             except (ValueError, TypeError):
                 pass
 
@@ -460,9 +490,9 @@ def _score_candidates(candidates, genre_preference, disliked_titles):
             try:
                 r = float(rating)
                 if r >= 8.0:
-                    score *= 1.2
+                    score += 0.2
                 elif r >= 7.0:
-                    score *= 1.1
+                    score += 0.1
             except (ValueError, TypeError):
                 pass
 
@@ -724,7 +754,7 @@ def register():
             flash("That username is taken. Choose another, or sign in if it's yours.", 'error')
     return render_template('register.html')
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
     session.pop('user_id', None)
     session.pop('username', None)

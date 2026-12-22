@@ -31,6 +31,8 @@
         .streaming-providers { margin-bottom: var(--spacing-lg); }
         .streaming-title { font-size: var(--text-lg); margin-bottom: var(--spacing-sm); color: var(--text-primary); }
         .streaming-list { display: flex; gap: var(--spacing-sm); flex-wrap: wrap; }
+        .streaming-source { margin: var(--spacing-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+        .streaming-source a { color: inherit; }
         .provider-badge { background: var(--surface-elevated); padding: 8px 16px; border-radius: var(--radius-xl); font-weight: 600; font-size: var(--text-sm); border: 1px solid var(--border-subtle); transition: var(--transition-fast); }
         .provider-badge:hover { border-color: var(--primary); background: var(--surface); box-shadow: var(--shadow-glow); }
 
@@ -150,6 +152,7 @@
                         <div class="provider-badge">{{ provider }}</div>
                         {% endfor %}
                     </div>
+                    <p class="streaming-source">Streaming data from <a href="https://www.justwatch.com">JustWatch</a>.</p>
                 </div>
                 {% endif %}
 
