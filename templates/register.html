@@ -1,10 +1,8 @@
 {% extends 'auth_base.html' %}
-{% block title %}Sign Up{% endblock %}
-{% block heading %}Create Account{% endblock %}
-{% block subtitle %}Join MovieFlix and get AI-powered movie picks.{% endblock %}
-{% block action %}{{ url_for('register') }}{% endblock %}
-{% block user_placeholder %}3 to 30 letters, numbers or _{% endblock %}
-{% block pass_placeholder %}At least 8 characters{% endblock %}
+{% block title %}Create account{% endblock %}
+{% block heading %}Create account{% endblock %}
+{% block subtitle %}Save your likes and get picks that match them.{% endblock %}
+{% block user_hint %}<span>3 to 30 letters, numbers or underscores</span>{% endblock %}
+{% block pass_hint %}<span>At least 8 characters</span>{% endblock %}
 {% block pass_autocomplete %}new-password{% endblock %}
-{% block submit %}Create Account{% endblock %}
 {% block switch %}Already have an account? <a href="{{ url_for('login') }}">Sign in</a>{% endblock %}

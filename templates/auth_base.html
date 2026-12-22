@@ -1,70 +1,50 @@
 {% extends 'base.html' %}
 {% block head %}
     <style>
-        main { display: flex; align-items: center; justify-content: center; padding: 96px 16px 32px; }
-
-        .bg-layer { position: fixed; inset: 0; z-index: 0; background: url('/static/landing_bg.webp') no-repeat center center/cover; filter: brightness(0.25) saturate(0.5); }
-        .bg-gradient { position: fixed; inset: 0; z-index: 1; background: radial-gradient(ellipse at center, rgba(11,11,20,0.5) 0%, var(--background) 75%); }
-
-        .auth-header { position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: 20px 50px; }
-        .auth-header .logo { font-size: var(--text-xl); }
-
-        .auth-container { position: relative; z-index: 10; background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid var(--border-subtle); padding: 48px 44px 36px; border-radius: var(--radius-md); width: 100%; max-width: 380px; animation: fadeIn 0.6s var(--ease-out); }
-        .auth-container h1 { font-size: var(--text-xl); font-weight: 700; margin-bottom: 8px; }
-        .auth-subtitle { color: var(--text-secondary); font-size: var(--text-sm); margin: 0 0 28px; }
-        .form-group { margin-bottom: 16px; }
-        .form-group label { display: block; font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
-        .form-group input { width: 100%; min-height: 44px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: var(--text-sm); outline: none; transition: var(--transition-fast); }
-        .form-group input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); }
-        .form-group input::placeholder { color: var(--text-muted); }
-
-        .btn-submit { width: 100%; padding: 13px; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); border: none; border-radius: var(--radius-sm); font-size: var(--text-base); font-weight: 700; cursor: pointer; margin-top: 20px; transition: var(--transition-fast); letter-spacing: 0.02em; }
-        .btn-submit:hover { transform: translateY(-2px); box-shadow: var(--shadow-glow); }
-
-        .flash-messages { background: rgba(230, 57, 70, 0.15); border: 1px solid var(--primary); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 20px; font-size: var(--text-sm); color: var(--primary-hover); }
-        .flash-messages:empty { display: none; }
-
-        .switch-auth { margin-top: 28px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm); }
-        .switch-auth a { color: var(--primary-hover); text-decoration: none; font-weight: 600; }
-        .switch-auth a:hover { text-decoration: underline; }
-
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-
-        @media (max-width: 768px) {
-            .auth-header { padding: 16px 20px; }
-            .auth-container { padding: 36px 28px 28px; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .auth-container { animation: none; }
-            .btn-submit:hover { transform: none; }
+        .auth { display: grid; align-items: center; gap: clamp(40px, 7vw, 112px); padding: 24px var(--gutter) 56px; }
+        .auth-form { width: 100%; max-width: 400px; margin-inline: auto; }
+        .auth-form h1 { font-size: clamp(2.5rem, 6vw, 3.5rem); }
+        .auth-form > p { margin-top: 10px; color: var(--ink-2); }
+        .auth-form .flash { margin: 20px 0 0; color: var(--ink); }
+        .auth-form form { display: grid; gap: 18px; margin: 24px 0; }
+        .auth-form label { display: grid; gap: 6px; font-weight: 650; }
+        .auth-form label span { font-weight: 400; font-size: var(--t-sm); color: var(--ink-2); }
+        .auth-form .field { font-weight: 400; }
+        .auth-still { display: none; }
+        @media (min-width: 900px) {
+            .auth.with-still { grid-template-columns: 400px minmax(0, 1fr); min-height: calc(100dvh - 150px); }
+            .auth-still { display: block; margin: 0; }
+            .auth-still img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 6px; background: var(--hair); box-shadow: var(--shadow); }
+            .auth-still figcaption { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
         }
     </style>
 {% endblock %}
-{% block header %}
-    <div class="bg-layer" aria-hidden="true"></div>
-    <div class="bg-gradient" aria-hidden="true"></div>
-    <header class="auth-header">
-        <a href="/" class="logo">MovieFlix</a>
-    </header>
-{% endblock %}
+{% block flashes %}{% endblock %}
 {% block content %}
-    <div class="auth-container">
-        <h1>{% block heading %}{% endblock %}</h1>
-        <p class="auth-subtitle">{% block subtitle %}{% endblock %}</p>
-
-        <div class="flash-messages" role="status" aria-live="polite">{% for category, message in get_flashed_messages(with_categories=true) %}<div>{{ message }}</div>{% endfor %}</div>
-
-        <form method="POST" action="{% block action %}{% endblock %}">
-            <div class="form-group">
-                <label for="username">Username</label>
-                <input type="text" id="username" name="username" placeholder="{% block user_placeholder %}{% endblock %}" autocomplete="username" value="{{ request.form.get('username', '') }}" required>
-            </div>
-            <div class="form-group">
-                <label for="password">Password</label>
-                <input type="password" id="password" name="password" placeholder="{% block pass_placeholder %}{% endblock %}" autocomplete="{% block pass_autocomplete %}current-password{% endblock %}" required>
-            </div>
-            <button type="submit" class="btn-submit">{% block submit %}{% endblock %}</button>
-        </form>
-        <div class="switch-auth">{% block switch %}{% endblock %}</div>
+    {% set still = landing_cache.movies|selectattr('backdrop')|first %}
+    <div class="auth{% if still %} with-still{% endif %}">
+        <div class="auth-form">
+            <h1>{% block heading %}{% endblock %}</h1>
+            <p>{% block subtitle %}{% endblock %}</p>
+            {% for category, message in get_flashed_messages(with_categories=true) %}<p class="flash {{ category }}" role="alert">{{ message }}</p>{% endfor %}
+            <form method="POST">
+                <label>Username
+                    <input class="field" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ request.form.get('username', '') }}" required>
+                    {% block user_hint %}{% endblock %}
+                </label>
+                <label>Password
+                    <input class="field" type="password" name="password" autocomplete="{% block pass_autocomplete %}current-password{% endblock %}" required>
+                    {% block pass_hint %}{% endblock %}
+                </label>
+                <button class="btn">{{ self.heading() }}</button>
+            </form>
+            <p>{% block switch %}{% endblock %}</p>
+        </div>
+        {% if still %}
+        <figure class="auth-still">
+            <img src="https://image.tmdb.org/t/p/w1280{{ still.backdrop }}" alt="" loading="lazy">
+            <figcaption>{{ still.title }}{% if still.year != 'N/A' %}, {{ still.year }}{% endif %}. Trending this week.</figcaption>
+        </figure>
+        {% endif %}
     </div>
 {% endblock %}

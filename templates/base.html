@@ -1,148 +1,57 @@
+{% from '_ui.html' import icon %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{% block title %}Home{% endblock %} — MovieFlix</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <meta name="theme-color" content="#E6EAE7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#12241F" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+    <link rel="preconnect" href="https://image.tmdb.org">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --primary: #e63946;          /* accents, borders, rings: never behind text */
-            --primary-strong: #c1121f;   /* filled buttons: 5.4:1 with --text-primary */
-            --primary-deep: #9d0b16;     /* hover / gradient end for filled buttons */
-            --primary-hover: #ff4d5a;    /* text-on-dark accent */
-            --primary-glow: rgba(230, 57, 70, 0.25);
-            --accent: #f4a261;
-            --success: #2ecc71;
-            --success-strong: #1e8449;
-            --danger: #e74c3c;
-            --danger-strong: #b03a2e;
-            --background: #0b0b14;
-            --surface: #14142b;
-            --surface-elevated: #1c1c3a;
-            --surface-glass: rgba(28, 28, 58, 0.8);
-            --text-primary: #f0f0f5;
-            --text-secondary: #a0a0bc;
-            --text-muted: #8f8fab;       /* 6.2:1 on --background */
-            --border-subtle: rgba(255, 255, 255, 0.06);
-            --radius-sm: 8px;
-            --radius-md: 14px;
-            --radius-lg: 22px;
-            --radius-xl: 32px;
-            --shadow-sm: 0 2px 8px rgba(0,0,0,0.25);
-            --shadow-md: 0 8px 24px rgba(0,0,0,0.35);
-            --shadow-lg: 0 16px 48px rgba(0,0,0,0.45);
-            --shadow-glow: 0 0 30px var(--primary-glow);
-            --spacing-xs: 6px;
-            --spacing-sm: 12px;
-            --spacing-md: 20px;
-            --spacing-lg: 32px;
-            --spacing-xl: 48px;
-            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-            --transition-fast: 0.2s var(--ease-out);
-            --transition-smooth: 0.4s var(--ease-out);
-            /* The only text sizes */
-            --text-sm: 0.875rem;
-            --text-base: 1rem;
-            --text-lg: 1.25rem;
-            --text-xl: 1.75rem;
-            --text-2xl: clamp(2rem, 1rem + 5vw, 3rem);
-        }
-        *, *::before, *::after { box-sizing: border-box; }
-        body { font-family: 'Inter', -apple-system, sans-serif; background: var(--background); color: var(--text-primary); margin: 0; padding: 0; -webkit-font-smoothing: antialiased; line-height: 1.6; min-height: 100dvh; display: flex; flex-direction: column; }
-        main { flex: 1; }
-        button, input, select { font-family: inherit; }
-        h1,h2,h3,h4,h5,h6 { font-family: 'Poppins', sans-serif; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
-        ::selection { background: var(--primary-strong); color: var(--text-primary); }
-        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-        .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-
-        .header { background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-bottom: 1px solid var(--border-subtle); position: sticky; top: 0; z-index: 1000; }
-        .header-content { max-width: 1440px; margin: 0 auto; padding: 10px var(--spacing-lg); display: flex; align-items: center; gap: var(--spacing-md); }
-        .logo { font-family: 'Poppins', sans-serif; font-size: var(--text-lg); font-weight: 800; background: linear-gradient(135deg, var(--primary), var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-decoration: none; letter-spacing: -0.03em; flex-shrink: 0; }
-        .nav-links { display: flex; gap: var(--spacing-md); margin-right: auto; }
-        .nav-link { color: var(--text-secondary); text-decoration: none; font-size: var(--text-sm); font-weight: 500; transition: color var(--transition-fast); position: relative; padding: 4px 0; }
-        button.nav-link { background: none; border: 0; cursor: pointer; line-height: inherit; }
-        .nav-link::after { content:''; position:absolute; bottom:-2px; left:0; width:0; height:2px; background:var(--primary); transition:width var(--transition-smooth); border-radius:2px; }
-        .nav-link:hover, .nav-link.active { color: var(--text-primary); }
-        .nav-link:hover::after, .nav-link.active::after { width: 100%; }
-        .search-bar form { display: flex; align-items: center; gap: 8px; margin: 0; }
-        .search-bar input { padding: 8px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); color: var(--text-primary); font-size: var(--text-sm); width: 220px; transition: var(--transition-fast); outline: none; }
-        .search-bar input::placeholder { color: var(--text-muted); }
-        .search-bar input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); width: 280px; }
-        .search-bar button { padding: 8px 12px; background: var(--primary-strong); color: var(--text-primary); border: none; border-radius: var(--radius-lg); cursor: pointer; transition: var(--transition-fast); display: flex; align-items: center; }
-        .search-bar button:hover { background: var(--primary-deep); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
-
-        .credits { position: relative; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: var(--spacing-md); font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
-        .credits img { display: block; height: 14px; }
-
-        .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1100; max-width: calc(100vw - 32px); padding: 12px 20px; background: var(--text-primary); color: var(--background); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 600; box-shadow: var(--shadow-md); }
-        .toast:empty { opacity: 0; padding: 0; }
-
-        @media (max-width: 768px) {
-            .header { position: static; }  /* scrolls away: phones need the space */
-            .header-content { padding: 4px var(--spacing-sm) 8px; gap: 0 var(--spacing-sm); flex-wrap: wrap; }
-            .nav-links { gap: var(--spacing-sm); }
-            .nav-link { display: inline-flex; align-items: center; min-height: 44px; }
-            .search-bar { order: 1; flex-basis: 100%; }
-            .search-bar input, .search-bar input:focus { flex: 1; min-width: 0; min-height: 44px; }
-            .search-bar button { min-width: 44px; min-height: 44px; justify-content: center; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .search-bar button:hover { transform: none; }
-            .search-bar input, .search-bar input:focus { transition: none; }
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+    <link href="{{ url_for('static', filename='app.css', v=asset_version) }}" rel="stylesheet">
+    <script src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer></script>
     {% block head %}{% endblock %}
 </head>
-<body>
-    {% block header %}
+{% set here = request.endpoint %}
+<body{% if session.user_id %} class="has-tabs"{% endif %}>
     <header class="header">
-        <div class="header-content">
-            <a href="{{ url_for('home') }}" class="logo">MovieFlix</a>
-            {% if session.user_id %}
-            <nav class="nav-links" aria-label="Main">
-                <a href="{{ url_for('home') }}" class="nav-link{% if request.endpoint == 'home' %} active{% endif %}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Home</a>
-                <a href="{{ url_for('swipe') }}" class="nav-link{% if request.endpoint == 'swipe' %} active{% endif %}"{% if request.endpoint == 'swipe' %} aria-current="page"{% endif %}>Discover</a>
-            </nav>
-            <div class="search-bar" role="search">
-                <form action="{{ url_for('search') }}" method="get">
-                    <input type="text" name="q" placeholder="Search movies..." aria-label="Search movies" value="{{ request.args.get('q', '') }}">
-                    <button type="submit" aria-label="Search">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    </button>
-                </form>
-            </div>
-            <form action="{{ url_for('logout') }}" method="post" style="margin: 0;"><button class="nav-link">Log out</button></form>
-            {% else %}
-            <a href="{{ url_for('login') }}" class="nav-link" style="margin-left: auto;">Sign in</a>
-            {% endif %}
-        </div>
+        <a href="{{ url_for('home') }}" class="logo">MovieFlix</a>
+        {% if session.user_id %}
+        <nav class="nav" aria-label="Main">
+            <a href="{{ url_for('home') }}" class="nav-link"{% if here == 'home' %} aria-current="page"{% endif %}>Home</a>
+            <a href="{{ url_for('swipe') }}" class="nav-link"{% if here == 'swipe' %} aria-current="page"{% endif %}>Discover</a>
+        </nav>
+        {% if here != 'search' %}
+        <form class="header-search" role="search" action="{{ url_for('search') }}">
+            <input class="field" type="search" name="q" placeholder="Search movies" aria-label="Search movies">
+            <button aria-label="Search">{{ icon('search') }}</button>
+        </form>
+        {% endif %}
+        <form action="{{ url_for('logout') }}" method="post"><button class="nav-link">Log out</button></form>
+        {% elif here not in ('login', 'register') %}
+        <a href="{{ url_for('login') }}" class="nav-link">Sign in</a>
+        {% endif %}
     </header>
-    {% endblock %}
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script>
-        let toastTimer;
-        function toast(text) {
-            clearTimeout(toastTimer);
-            document.getElementById('toast').textContent = text;
-            toastTimer = setTimeout(() => document.getElementById('toast').textContent = '', 5000);
-        }
-        // keepalive: a like still saves if the visitor leaves the page straight away
-        async function postForm(url, fields) {
-            const r = await fetch(url, { method: 'POST', keepalive: true, headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: new URLSearchParams(fields) });
-            if (!r.ok || r.redirected) throw new Error(`${url} returned ${r.status}`);
-            return r.json();
-        }
-    </script>
     <main>
+    {% block flashes %}
+        {% for category, message in get_flashed_messages(with_categories=true) %}<p class="flash {{ category }}" role="status">{{ message }}</p>{% endfor %}
+    {% endblock %}
     {% block content %}{% endblock %}
     </main>
     <footer class="credits" aria-label="Credits">
         <a href="https://www.themoviedb.org"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB"></a>
         <span>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span>
     </footer>
+    {% if session.user_id %}
+    <nav class="tabbar" aria-label="Main, phone">
+        <a href="{{ url_for('home') }}"{% if here == 'home' %} aria-current="page"{% endif %}>{{ icon('home') }}Home</a>
+        <a href="{{ url_for('swipe') }}"{% if here == 'swipe' %} aria-current="page"{% endif %}>{{ icon('discover') }}Discover</a>
+        <a href="{{ url_for('search') }}"{% if here == 'search' %} aria-current="page"{% endif %}>{{ icon('search') }}Search</a>
+    </nav>
+    {% endif %}
+    <div class="toast" id="toast" role="status"></div>
 </body>
 </html>

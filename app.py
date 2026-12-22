@@ -32,6 +32,8 @@ app = Flask(__name__)
 app.secret_key = os.environ["FLASK_SECRET_KEY"]  # no fallback: a public default lets anyone forge logins
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 app.config['TEMPLATES_AUTO_RELOAD'] = False
+# Changes with every edit, so browsers never keep an old app.css or app.js after an update
+app.jinja_env.globals['asset_version'] = int(max(f.stat().st_mtime for f in os.scandir(app.static_folder)))
 app.config['SESSION_COOKIE_SECURE'] = True  # browsers still accept it on http://127.0.0.1
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
@@ -167,8 +169,9 @@ def get_movie_details(imdb_id):
             row = cursor.fetchone()
             if row:
                 cached_details = json.loads(row[0])
-                movie_cache[imdb_id] = cached_details
-                return cached_details
+                if 'Backdrop' in cached_details:  # rows saved before stills existed are fetched again
+                    movie_cache[imdb_id] = cached_details
+                    return cached_details
     except Exception as e:
         logger.error(f"Error retrieving movie details from DB cache: {e}")
 
@@ -201,6 +204,7 @@ def get_movie_details(imdb_id):
                 formatted_movie = {
                     'Title': details.get('title') or 'Unknown',
                     'Poster': details.get('poster_path') or 'N/A',
+                    'Backdrop': details.get('backdrop_path') or '',
                     'imdbRating': details.get('vote_average') or 'N/A',
                     'Year': year,
                     'Runtime': details.get('runtime') or 'N/A',
@@ -302,6 +306,7 @@ def format_movie(movie):
                 genres = [g.strip() for g in genre_str.split(',') if g.strip()]
         elif 'genre_ids' in movie:  # TMDB lists send ids, not names
             genres = [name for name, gid in GENRE_IDS.items() if gid in movie['genre_ids']]
+        genres = [GENRE_ALIASES.get(g, g) for g in genres]
 
         if poster_path != 'N/A' and not poster_path.startswith(('http://', 'https://')):
             if poster_path.startswith('/'):
@@ -329,7 +334,9 @@ def format_movie(movie):
             'rating': rating_val,
             'year': movie.get('Year') or (movie.get('release_date', '').split('-')[0] if movie.get('release_date') else 'N/A'),
             'streaming': [],
-            'genres': genres
+            'genres': genres,
+            'backdrop': movie.get('backdrop_path') or '',
+            'overview': movie.get('overview') or ''
         }
 
         # Only call API if poster is truly missing - rating already extracted above
@@ -516,6 +523,17 @@ def _get_genre_preference():
     valid = load_user_q_values(session.get('user_id', 1))
     return np.sum(valid, axis=0) if valid else None
 
+def get_taste():
+    """The logged-in user's score per genre, strongest first."""
+    pref = _get_genre_preference()
+    scores = pref[:len(GENRES)].tolist() if pref is not None else [0] * len(GENRES)
+    return sorted(zip(GENRES, scores), key=lambda x: -x[1])
+
+def match_reason(genres, taste):
+    """Up to two of the movie's genres this user likes, as 'Sci-Fi and Action'. Empty when none match."""
+    names = {GENRE_ALIASES.get(g, g) for g in genres}
+    return ' and '.join([g for g, score in taste if score > 0 and g in names][:2])
+
 def _get_top_genres(genre_preference, n=3):
     """Return top N genre names from preference vector."""
     genre_scores = list(zip(GENRES, genre_preference[:len(GENRES)]))
@@ -564,7 +582,7 @@ def build_home_sections():
 
         trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
         if trending:
-            sections.append({'title': 'Trending Now', 'movies': trending})
+            sections.append({'title': 'Trending this week', 'movies': trending})
 
         if genre_pref is not None:
             pool = []
@@ -587,28 +605,28 @@ def build_home_sections():
                         for_you.append(fmt)
                         all_shown_ids.add(fmt['imdb_id'])
                 if for_you:
-                    sections.append({'title': 'Recommended For You', 'movies': for_you})
+                    sections.append({'title': 'More picks for you', 'movies': for_you, 'personal': True})
 
             top_genres = _get_top_genres(genre_pref, n=3)
             for genre in top_genres:
                 genre_movies = _fetch_genre_section(genre, limit=12, exclude_ids=all_shown_ids)
                 if len(genre_movies) >= 4:
-                    sections.append({'title': f'Best in {genre}', 'movies': genre_movies})
+                    sections.append({'title': f'Popular in {genre}', 'movies': genre_movies})
 
         top_rated = _fetch_section('/movie/top_rated', {'page': 1}, 12, all_shown_ids)
         if top_rated:
-            sections.append({'title': 'All-Time Favorites', 'movies': top_rated})
+            sections.append({'title': 'Highest rated', 'movies': top_rated})
 
         if not sections:
             popular = fetch_popular_movies(20)
-            if popular: sections.append({'title': 'Popular Movies', 'movies': popular})
+            if popular: sections.append({'title': 'Popular movies', 'movies': popular})
 
         recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:
         logger.error(f"Error building home sections: {e}")
         popular = fetch_popular_movies(20)
-        return [{'title': 'Popular Movies', 'movies': popular}] if popular else []
+        return [{'title': 'Popular movies', 'movies': popular}] if popular else []
 
 def check_and_add_timestamp_column():
     try:
@@ -689,11 +707,26 @@ def page_not_found(e):
     return render_template('error.html', title="We couldn't find that page",
                            message="The address may be wrong or the page may have moved."), 404
 
+landing_cache = {'movies': [], 'timestamp': 0}
+app.jinja_env.globals['landing_cache'] = landing_cache  # the sign-in pages show one of its stills
+
+def get_landing_movies():
+    """This week's trending movies for the try-it cards. Refreshed hourly; an empty result is never kept."""
+    if time.time() - landing_cache['timestamp'] > 3600:
+        movies = _fetch_section('/trending/movie/week', {'page': 1}, 12, set())
+        movies = [m for m in movies if m['genres']][:6]
+        if movies:
+            landing_cache.update(movies=movies, timestamp=time.time())
+    return landing_cache['movies']
+
 @app.route('/landing')
 def landing():
     if 'user_id' in session:
         return redirect(url_for('home'))
-    return render_template('landing.html')
+    movies = get_landing_movies()
+    # Start the empty bars with the genres these movies will move
+    genres = sorted(GENRES, key=lambda g: -sum(g in m['genres'] for m in movies))
+    return render_template('landing.html', movies=movies, taste=[(g, 0) for g in genres])
 
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCK_SECONDS = 15 * 60
@@ -767,7 +800,15 @@ def home():
     sections = build_home_sections()
     elapsed = (datetime.now() - start_time).total_seconds()
     logger.info(f"Home page built in {elapsed:.2f}s with {len(sections)} sections")
-    response = make_response(render_template('recommendations.html', sections=sections))
+    taste = get_taste()
+    pick, personal = None, False
+    if sections:
+        source = next((s for s in sections if s.get('personal')), sections[0])
+        personal = bool(source.get('personal'))
+        pick = next((m for m in source['movies'] if m['backdrop']), source['movies'][0])
+        sections = [{**s, 'movies': [m for m in s['movies'] if m is not pick]} for s in sections]
+    response = make_response(render_template('recommendations.html', sections=sections, taste=taste, pick=pick, personal=personal,
+                                             reason=match_reason(pick['genres'], taste) if pick else ''))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
@@ -816,7 +857,7 @@ def swipe():
 
     if request.method == 'POST':
         return jsonify({'success': True, 'movies': movies})
-    return render_template('swipe.html', movies=movies)
+    return render_template('swipe.html', movies=movies, taste=get_taste())
 
 @app.route('/feedback', methods=['POST'])
 @login_required
@@ -877,44 +918,12 @@ def rate_movie():
         flash("We couldn't save your rating. Try again.", "error")
         return redirect(back)
 
-def get_recommendation_explanation(imdb_id):
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            liked_ids = [row[0] for row in conn.execute(
-                "SELECT DISTINCT imdb_id FROM preferences WHERE user_id = ? AND action = 'like'", (session['user_id'],))]
-
-        if not liked_ids:
-            return "This movie is popular among users right now."
-
-        movie_vec = get_movie_vector({'imdbID': imdb_id})
-        genre_scores = movie_vec[:len(GENRES)]
-        top_genres = [GENRES[i] for i in np.argsort(genre_scores)[-2:] if genre_scores[i] > 0]
-
-        liked_genres = []
-        for pref_id in liked_ids:
-            liked_vec = get_movie_vector({'imdbID': pref_id})
-            liked_genres.extend([GENRES[i] for i in range(len(GENRES)) if liked_vec[i] > 0])
-
-        common_genres = set(top_genres) & set(liked_genres)
-        if common_genres:
-            return f"We recommend this movie because you enjoyed other {', '.join(common_genres)} movies."
-
-        if movie_vec[-2] > 0.8:
-            return "We recommend this movie because you seem to enjoy recent releases."
-        if movie_vec[-3] > 0.8:
-            return "We recommend this movie because you tend to like highly rated films."
-
-        return "This movie was recommended based on your viewing history and preferences."
-    except Exception as e:
-        logger.error(f"Error generating recommendation explanation: {e}")
-        return "Recommended based on popularity."
-
 @app.route('/search')
 @login_required
 def search():
     keyword = request.args.get('q', '')
-    if not keyword:
-        return redirect(url_for('home'))
+    if not keyword.strip():
+        return render_template('search_results.html', keyword='', movies=[])
 
     try:
         # Always search TMDB first for latest results
@@ -951,30 +960,15 @@ def movie_details(imdb_id):
             return render_template('error.html', title="We couldn't find that movie",
                                    message="The link may be wrong, or our movie source may be busy. Try searching for the title."), 404
 
-        explanation = get_recommendation_explanation(imdb_id)
-        poster_base_url = "https://image.tmdb.org/t/p/w342"
-
-        if details.get('Poster') and not details['Poster'].startswith('http'):
-            if details['Poster'].startswith('/'):
-                details['Poster'] = poster_base_url + details['Poster']
-            else:
-                details['Poster'] = poster_base_url + '/' + details['Poster']
-
-        if 'additional_backdrops' in details and details['additional_backdrops']:
-            for i, backdrop in enumerate(details['additional_backdrops']):
-                if backdrop and not backdrop.startswith('http'):
-                    if backdrop.startswith('/'):
-                        details['additional_backdrops'][i] = poster_base_url + backdrop
-                    else:
-                        details['additional_backdrops'][i] = poster_base_url + '/' + backdrop
+        if (details.get('Poster') or '').startswith('/'):
+            details['Poster'] = TMDB_IMAGE_URL + details['Poster']
 
         streaming_data = get_streaming_providers(details.get('Title', ''), imdb_id=imdb_id)
         return render_template('movie_details.html',
                                movie=details,
                                imdb_id=imdb_id,
                                my_rating=get_user_rating(session['user_id'], imdb_id),
-                               explanation=explanation,
-                               poster_base_url=poster_base_url,
+                               reason=match_reason(details.get('Genre', '').split(', '), get_taste()),
                                streaming=streaming_data)
     except Exception as e:
         logger.error(f"Error in movie_details route: {e}")

@@ -1,0 +1,83 @@
+{# Shared pieces: icons, posters, like/pass buttons, taste bars and the swipe deck. Styles in app.css, behaviour in app.js #}
+{% macro icon(name) -%}
+<svg class="icon icon-{{ name }}" viewBox="0 0 24 24" aria-hidden="true">
+{%- if name == 'home' %}<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>
+{%- elif name == 'discover' %}<rect x="8.5" y="3" width="11.5" height="15" rx="1.5"/><path d="M4.5 7v12.5A1.5 1.5 0 0 0 6 21h9.5"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/>
+{%- elif name == 'heart' %}<path d="M12 20S4 15.2 4 9.4A4.4 4.4 0 0 1 12 6.8a4.4 4.4 0 0 1 8 2.6C20 15.2 12 20 12 20z"/>
+{%- elif name == 'pass' %}<path d="M6 6l12 12M18 6L6 18"/>
+{%- elif name == 'star' %}<path d="M12 2.5l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.4 9.5l6.7-.9z"/>
+{%- elif name == 'undo' %}<path d="M8 5L3.5 9.5 8 14M4 9.5h10.5a5 5 0 0 1 0 10H11"/>
+{%- elif name == 'prev' %}<path d="M15 5l-7 7 7 7"/>
+{%- elif name == 'next' %}<path d="M9 5l7 7-7 7"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro poster(src, sizes, alt='', lazy=true) -%}
+<img class="poster" src="{{ src }}" srcset="{{ src }} 342w, {{ src|replace('/w342/', '/w500/') }} 500w" sizes="{{ sizes }}" alt="{{ alt }}"{% if lazy %} loading="lazy"{% endif %} onerror="this.onerror=null; this.srcset=''; this.src='/static/no-poster.svg'">
+{%- endmacro %}
+
+{% macro facts(movie) -%}
+<p class="facts">{% if movie.year and movie.year != 'N/A' %}<span>{{ movie.year }}</span>{% endif %}{% if movie.rating != 'N/A' %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ movie.rating }}</span>{% endif %}</p>
+{%- endmacro %}
+
+{% macro reactions(movie, words=false) %}
+<form class="reactions" action="{{ url_for('feedback') }}" method="post" data-title="{{ movie.title }}" data-genres="{{ movie.genres|tojson|forceescape }}">
+    <input type="hidden" name="imdb_id" value="{{ movie.imdb_id }}">
+    <button class="react" name="action" value="like" aria-pressed="false" aria-label="Like {{ movie.title }}">{{ icon('heart') }}{% if words %}Like{% endif %}</button>
+    <button class="react" name="action" value="dislike" aria-pressed="false" aria-label="Pass on {{ movie.title }}">{{ icon('pass') }}{% if words %}Pass{% endif %}</button>
+</form>
+{% endmacro %}
+
+{% macro movie_card(movie, sizes, react=false) %}
+<article class="card">
+    <a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" class="card-link">
+        {{ poster(movie.poster, sizes) }}
+        <h3>{{ movie.title }}</h3>
+        {{ facts(movie) }}
+    </a>
+    {% if react %}{{ reactions(movie) }}{% endif %}
+</article>
+{% endmacro %}
+
+{% macro taste_bars(taste, empty) %}
+<section class="taste" aria-labelledby="taste-title">
+    <h2 id="taste-title">Your taste</h2>
+    <div class="taste-list">
+        <ul>
+            {% for genre, score in taste %}
+            <li data-genre="{{ genre }}" data-score="{{ score }}">{{ genre }}<span class="taste-bar"></span></li>
+            {% endfor %}
+        </ul>
+    </div>
+    <p class="taste-note" role="status">{% if taste[0][1] <= 0 %}{{ empty }}{% endif %}</p>
+</section>
+{% endmacro %}
+
+{# saves=false is the landing page's try-it version #}
+{% macro deck(movies, saves=true) %}
+<div class="deck"{% if saves %} data-swipe-url="{{ url_for('swipe') }}" data-undo-url="{{ url_for('feedback') }}"{% endif %}>
+    <script type="application/json" id="deck-movies">{{ movies|tojson }}</script>
+    <div class="deck-stack">
+        <img class="poster deck-next" src="{{ (movies[1] or movies[0]).poster }}" sizes="340px" alt="">
+        <div class="deck-card">
+            <img class="poster" src="{{ movies[0].poster }}" sizes="340px" alt="" draggable="false">
+            <span class="stamp stamp-like" aria-hidden="true">Like</span>
+            <span class="stamp stamp-pass" aria-hidden="true">Pass</span>
+        </div>
+    </div>
+    <div class="deck-info">
+        <div aria-live="polite">
+            <h2>{{ movies[0].title }}</h2>
+            <p class="facts"><span class="year"></span><span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> <output></output></span><span class="genres"></span></p>
+        </div>
+        <p class="overview"></p>
+        <div class="deck-buttons">
+            <button type="button" class="btn btn-quiet btn-pass" id="passBtn" aria-keyshortcuts="ArrowLeft">{{ icon('pass') }}Pass</button>
+            <button type="button" class="btn btn-quiet" id="undoBtn" aria-label="Undo" disabled>{{ icon('undo') }}</button>
+            <button type="button" class="btn btn-like" id="likeBtn" aria-keyshortcuts="ArrowRight">{{ icon('heart') }}Like</button>
+        </div>
+        <p class="deck-hint">You can also drag the poster, or press the left and right arrow keys.</p>
+    </div>
+</div>
+{% endmacro %}

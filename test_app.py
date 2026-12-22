@@ -70,12 +70,35 @@ client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '5'})
 client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '4'})
 assert horror(9) == 0.5, horror(9)
 page = client.get('/movie/tmdb_2').text
-assert 'value="4" selected' in page and '2 h 16 min' in page and '8.3' in page and '8.268' not in page
+assert 'value="4" checked' in page and '2 h 16 min' in page and '8.3' in page and '8.268' not in page
 assert [m.format_runtime(x) for x in (45, 60, 136)] == ['45 min', '1 h', '2 h 16 min']
 
 # List results carry genre ids, not names
 fmt = m.format_movie({'imdb_id': 'tmdb_5', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878, 28], 'vote_average': 7.583})
 assert fmt['genres'] == ['Action', 'Sci-Fi'] and fmt['rating'] == '7.6', fmt
+
+# The reason names at most two liked genres, strongest first, and never one the user dislikes
+taste = [('Sci-Fi', 3), ('Action', 1), ('Drama', 1), ('Horror', -2)]
+assert m.match_reason(['Drama', 'Action', 'Science Fiction'], taste) == 'Sci-Fi and Action'
+assert m.match_reason(['Horror'], taste) == ''
+
+# Every page renders, with and without movies
+movie = {**fmt, 'backdrop': '/b.jpg', 'overview': 'Plot'}
+with client.session_transaction() as s:
+    s['user_id'] = 12
+m.build_home_sections = lambda: [{'title': 'More picks for you', 'movies': [movie, {**movie, 'title': 'Second'}], 'personal': True}]
+home = client.get('/').text
+assert 'Picked for you' in home and home.count('<h3>') == 1 and '<h3>Second' in home   # the top pick is not repeated in its row
+m.build_home_sections = lambda: []
+assert "can't load movies" in client.get('/').text.replace('&#39;', "'")
+assert client.get('/search').status_code == 200
+m.landing_cache.update(movies=[movie], timestamp=m.time.time())
+visitor = m.app.test_client()
+page = visitor.get('/landing').text
+assert 'id="deck-movies"' in page and 'data-swipe-url' not in page   # trying it out never saves
+assert '/b.jpg' in visitor.get('/login').text
+m.landing_cache.update(movies=[], timestamp=0)
+assert visitor.get('/landing').status_code == 200 and visitor.get('/login').status_code == 200
 
 # Unknown pages and movies are real 404s, for visitors too
 m.get_movie_details = lambda imdb_id: {}

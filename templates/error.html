@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-    <div style="text-align: center; padding: 80px 20px;">
-        <h1 style="font-size: var(--text-xl); margin-bottom: 12px;">{{ title }}</h1>
-        <p style="color: var(--text-secondary); max-width: 500px; margin: 0 auto 32px;">{{ message }}</p>
-        <a href="{{ url_for('home') }}" style="display: inline-block; padding: 12px 28px; background: var(--primary-strong); color: var(--text-primary); text-decoration: none; border-radius: var(--radius-xl); font-weight: 700;">Back to Home</a>
+    <div class="page message">
+        <h1>{{ title }}</h1>
+        <p>{{ message }}</p>
+        <a class="btn" href="{{ url_for('home') }}">Go to Home</a>
     </div>
 {% endblock %}

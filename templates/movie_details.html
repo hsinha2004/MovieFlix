@@ -1,190 +1,110 @@
 {% extends 'base.html' %}
+{% from '_ui.html' import icon, poster %}
 {% block title %}{{ movie.Title }}{% endblock %}
+{% macro known(value) %}{% if value and value != 'N/A' %}1{% endif %}{% endmacro %}
 {% block head %}
     <style>
-        .main-content { padding: var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
-
-        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: var(--text-sm); transition: var(--transition-fast); }
-        .back-btn:hover { background: var(--surface); transform: translateY(-2px); box-shadow: var(--shadow-sm); border-color: var(--text-muted); }
-        .back-btn svg { margin-right: 8px; }
-
-        .movie-details { display: flex; gap: var(--spacing-xl); flex-wrap: wrap; }
-
-        .poster-container { flex: 0 0 320px; }
-        .movie-poster { width: 100%; border-radius: var(--radius-md); box-shadow: var(--shadow-lg), 0 0 40px rgba(0,0,0,0.5); overflow: hidden; background: var(--surface); aspect-ratio: 2/3; position: relative; }
-        .movie-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-        .info-container { flex: 1; min-width: min(300px, 100%); }
-        .movie-title { font-size: var(--text-2xl); margin: 0 0 var(--spacing-xs) 0; color: var(--text-primary); font-weight: 800; line-height: 1.1; }
-
-        .movie-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); margin-bottom: var(--spacing-md); font-size: var(--text-base); color: var(--text-secondary); }
-        .rating-badge { background: var(--primary-strong); color: var(--text-primary); font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; box-shadow: var(--shadow-sm); }
-
-        .movie-plot { font-size: var(--text-base); line-height: 1.7; color: var(--text-secondary); margin-bottom: var(--spacing-lg); background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border-left: 4px solid var(--primary); max-width: 64ch; }
-
-        .info-grid { display: grid; grid-template-columns: auto 1fr; gap: var(--spacing-sm) var(--spacing-md); margin-bottom: var(--spacing-lg); font-size: var(--text-sm); }
-        .info-label { color: var(--text-muted); font-weight: 500; }
-        .info-value { color: var(--text-primary); font-weight: 600; }
-
-        .explanation { color: var(--text-secondary); font-style: italic; margin-bottom: var(--spacing-lg); }
-
-        .streaming-providers { margin-bottom: var(--spacing-lg); }
-        .streaming-title { font-size: var(--text-lg); margin-bottom: var(--spacing-sm); color: var(--text-primary); }
-        .streaming-list { display: flex; gap: var(--spacing-sm); flex-wrap: wrap; }
-        .streaming-source { margin: var(--spacing-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
-        .streaming-source a { color: inherit; }
-        .provider-badge { background: var(--surface-elevated); padding: 8px 16px; border-radius: var(--radius-xl); font-weight: 600; font-size: var(--text-sm); border: 1px solid var(--border-subtle); transition: var(--transition-fast); }
-        .provider-badge:hover { border-color: var(--primary); background: var(--surface); box-shadow: var(--shadow-glow); }
-
-        .interaction-card { background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: var(--spacing-md); margin-top: var(--spacing-xl); }
-        .interaction-title { font-size: var(--text-lg); color: var(--text-primary); margin: 0; }
-        .rating-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
-        .rating-form select { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-subtle); padding: 8px 12px; min-height: 44px; max-width: 100%; border-radius: var(--radius-sm); font-size: var(--text-base); }
-        .rating-form button { background: var(--primary-strong); color: var(--text-primary); border: none; min-height: 44px; padding: 8px 20px; font-size: var(--text-base); border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; transition: var(--transition-fast); }
-        .rating-form button:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
-
-        .flash-message { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); font-size: var(--text-sm); border-left: 4px solid; }
-        .flash-message.success { background: rgba(46,204,113,0.1); color: var(--success); border-left-color: var(--success); }
-        .flash-message.error { background: rgba(231,76,60,0.1); color: var(--danger); border-left-color: var(--danger); }
-
-        .backdrops { margin-top: var(--spacing-xl); }
-        .backdrops-title { font-size: var(--text-xl); margin-bottom: var(--spacing-md); position: relative; padding-bottom: 8px; }
-        .backdrops-title::after { content: ''; position: absolute; bottom: 0; left: 0; width: 60px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; }
-        .backdrop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--spacing-md); }
-        .backdrop-img { width: 100%; border-radius: var(--radius-md); aspect-ratio: 16/9; object-fit: cover; opacity: 0.8; transition: var(--transition-smooth); cursor: pointer; }
-        .backdrop-img:hover { opacity: 1; transform: scale(1.02); box-shadow: var(--shadow-md); z-index: 10; position: relative; }
-
-        @media (max-width: 768px) {
-            .main-content { padding: var(--spacing-md) var(--spacing-sm); }
-            .movie-details { flex-direction: column; gap: var(--spacing-md); }
-            .poster-container { flex: 0 0 auto; max-width: 250px; margin: 0 auto; }
-            .movie-title { text-align: center; }
-            .movie-meta { justify-content: center; }
+        .movie-still { height: clamp(200px, 56vw, min(56dvh, 560px)); background: var(--hair); }
+        .movie-still img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+        .movie { display: grid; grid-template-columns: clamp(112px, 24vw, 300px) minmax(0, 1fr); gap: 0 clamp(16px, 4vw, 56px); padding: 0 var(--gutter) 56px; }
+        .movie-poster { grid-row: 1 / span 2; position: relative; margin-top: clamp(-160px, -14vw, -56px); }
+        .movie-poster .poster { view-transition-name: poster; }
+        .no-still .movie-poster { margin-top: 16px; }
+        .movie-head { padding-top: 20px; }
+        .movie-head h1 { overflow-wrap: anywhere; }
+        .movie-head .facts { margin-top: 10px; }
+        .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; }
+        .back:hover { text-decoration: underline; }
+        .movie-body { display: grid; gap: 28px; margin-top: 20px; max-width: 65ch; }
+        .movie-body h2 { margin-bottom: 12px; }
+        .reason { font-weight: 650; }
+        .people { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
+        .people dt { color: var(--ink-2); }
+        .providers { display: flex; flex-wrap: wrap; gap: 8px; }
+        .providers li { padding: 8px 14px; background: var(--case); border-radius: 4px; font-weight: 600; }
+        .source { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
+        .rate { margin: 0; }
+        .rate legend { padding: 0; margin-bottom: 4px; font-stretch: 70%; font-weight: 800; font-size: var(--t-xl); line-height: 1; }
+        .stars { position: relative; display: inline-flex; margin-left: -6px; }
+        .stars label { display: grid; place-items: center; width: 48px; height: 48px; cursor: pointer; border-radius: 4px; }
+        .stars input { position: absolute; opacity: 0; pointer-events: none; }
+        .stars .icon { width: 34px; height: 34px; fill: transparent; stroke: var(--line); stroke-width: 1.5; }
+        .stars label:has(input:checked) .icon, .stars label:has(~ label input:checked) .icon,
+        .stars label:hover .icon, .stars label:has(~ label:hover) .icon { fill: var(--like); stroke: var(--on-like); }
+        .stars label:hover ~ label .icon { fill: transparent; stroke: var(--line); }
+        .stars label:has(:focus-visible) { outline: 3px solid var(--action); outline-offset: -2px; }
+        .stars .word { display: none; position: absolute; left: calc(100% + 8px); font-weight: 600; }
+        .stars label:has(input:checked) .word { display: block; }
+        .rate .btn { margin-top: 12px; }
+        @media (max-width: 767px) {
+            .movie-poster { grid-row: 1; }
+            .movie-head { padding-top: 0; }
+            .movie-head h1 { font-size: 2rem; }
+            .movie-body { grid-column: 1 / -1; }
         }
-        @media (prefers-reduced-motion: reduce) {
-            .back-btn:hover, .backdrop-img:hover { transform: none; }
+        @media (prefers-color-scheme: dark) {
+            .stars label:has(input:checked) .icon, .stars label:has(~ label input:checked) .icon,
+            .stars label:hover .icon, .stars label:has(~ label:hover) .icon { stroke: var(--like); }
         }
     </style>
 {% endblock %}
 {% block content %}
-    <div class="main-content">
-        <a href="{{ url_for('home') }}" class="back-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6"></path>
-            </svg>
-            Back to Recommendations
-        </a>
+    {% if movie.Backdrop %}
+    <div class="movie-still"><img src="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ movie.Backdrop }} 1280w" sizes="100vw" alt=""></div>
+    {% endif %}
+    <div class="movie{% if not movie.Backdrop %} no-still{% endif %}">
+        <div class="movie-poster">{{ poster(movie.Poster if known(movie.Poster) else '/static/no-poster.svg', '(max-width: 767px) 112px, 300px', movie.Title ~ ' poster', lazy=false) }}</div>
 
-        <div role="status" aria-live="polite">
-        {% for category, message in get_flashed_messages(with_categories=true) %}
-            <div class="flash-message {{ category }}">{{ message }}</div>
-        {% endfor %}
+        <div class="movie-head">
+            <a class="back" id="back" href="{{ url_for('home') }}">{{ icon('prev') }}Back</a>
+            <h1>{{ movie.Title }}</h1>
+            <p class="facts">
+                {% if known(movie.Year) %}<span>{{ movie.Year }}</span>{% endif %}
+                {% if known(movie.imdbRating) %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ '%.1f'|format(movie.imdbRating|float) }}</span>{% endif %}
+                {% if known(movie.Runtime) %}<span>{{ movie.Runtime|runtime }}</span>{% endif %}
+                {% if known(movie.Genre) %}<span>{{ movie.Genre|replace('Science Fiction', 'Sci-Fi') }}</span>{% endif %}
+            </p>
         </div>
 
-        <div class="movie-details">
-            <div class="poster-container">
-                <div class="movie-poster">
-                    {% if movie.Poster and movie.Poster != 'N/A' %}
-                        <img src="{{ movie.Poster }}" alt="{{ movie.Title }} poster" onerror="this.src='https://via.placeholder.com/342x513?text=No+Poster'">
-                    {% else %}
-                        <img src="https://via.placeholder.com/342x513?text=No+Poster" alt="No Poster">
-                    {% endif %}
-                </div>
-            </div>
+        <div class="movie-body">
+            {% if reason %}<p class="reason">Matches your taste for <span class="together">{{ reason }}</span></p>{% endif %}
+            {% if known(movie.Plot) %}<p>{{ movie.Plot }}</p>{% endif %}
 
-            <div class="info-container">
-                <h1 class="movie-title">{{ movie.Title }}</h1>
+            <dl class="people">
+                {% if known(movie.Director) %}<dt>Director</dt><dd>{{ movie.Director }}</dd>{% endif %}
+                {% if known(movie.Actors) %}<dt>Cast</dt><dd>{{ movie.Actors }}</dd>{% endif %}
+                {% if known(movie.Language) %}<dt>Language</dt><dd id="language">{{ movie.Language }}</dd>{% endif %}
+            </dl>
 
-                <div class="movie-meta">
-                    {% if movie.imdbRating and movie.imdbRating != "N/A" %}
-                    <span class="rating-badge">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="Rating" role="img">
-                            <path d="M12 .587l3.668 7.431 8.332 1.209-6.001 5.853 1.416 8.262L12 18.897l-7.415 3.889 1.416-8.262-6.001-5.853 8.332-1.209L12 .587z"></path>
-                        </svg>
-                        {{ '%.1f'|format(movie.imdbRating|float) }}
-                    </span>
-                    {% endif %}
-                    {% if movie.Year and movie.Year != "N/A" %}<span>{{ movie.Year }}</span>{% endif %}
-                    {% if movie.Runtime and movie.Runtime != "N/A" %}<span>{{ movie.Runtime|runtime }}</span>{% endif %}
-                </div>
+            {% if streaming %}
+            <section>
+                <h2>Where to watch</h2>
+                <ul class="providers">{% for provider in streaming %}<li>{{ provider }}</li>{% endfor %}</ul>
+                <p class="source">Streaming data from <a href="https://www.justwatch.com">JustWatch</a>.</p>
+            </section>
+            {% endif %}
 
-                {% if movie.Plot and movie.Plot != "N/A" %}
-                <div class="movie-plot">
-                    {{ movie.Plot }}
-                </div>
-                {% endif %}
-
-                {% if explanation %}
-                <p class="explanation">{{ explanation }}</p>
-                {% endif %}
-
-                <div class="info-grid">
-                    {% if movie.Genre and movie.Genre != "N/A" %}
-                    <div class="info-label">Genre</div>
-                    <div class="info-value">{{ movie.Genre }}</div>
-                    {% endif %}
-
-                    {% if movie.Director and movie.Director != "N/A" %}
-                    <div class="info-label">Director</div>
-                    <div class="info-value">{{ movie.Director }}</div>
-                    {% endif %}
-
-                    {% if movie.Actors and movie.Actors != "N/A" %}
-                    <div class="info-label">Cast</div>
-                    <div class="info-value">{{ movie.Actors }}</div>
-                    {% endif %}
-
-                    {% if movie.Language and movie.Language != "N/A" %}
-                    <div class="info-label">Language</div>
-                    <div class="info-value" id="language">{{ movie.Language }}</div>
-                    <script>
-                        // "en" becomes "English"; unknown codes stay as they are
-                        try { language.textContent = new Intl.DisplayNames(['en'], { type: 'language' }).of(language.textContent); } catch (e) {}
-                    </script>
-                    {% endif %}
-                </div>
-
-                {% if streaming and streaming|length > 0 %}
-                <div class="streaming-providers">
-                    <h2 class="streaming-title">Where to Watch</h2>
-                    <div class="streaming-list">
-                        {% for provider in streaming %}
-                        <div class="provider-badge">{{ provider }}</div>
+            <form class="rate" action="{{ url_for('rate_movie') }}" method="POST">
+                <input type="hidden" name="imdb_id" value="{{ imdb_id }}">
+                <fieldset>
+                    <legend>{% if my_rating %}Your rating{% else %}Seen it? Rate it{% endif %}</legend>
+                    <div class="stars">
+                        {% for word in ('Poor', 'Fair', 'Good', 'Great', 'Masterpiece') %}
+                        <label><input type="radio" name="rating" value="{{ loop.index }}"{% if my_rating == loop.index %} checked{% endif %} required aria-label="{{ loop.index }} star{% if loop.index > 1 %}s{% endif %}, {{ word|lower }}">{{ icon('star') }}<span class="word" aria-hidden="true">{{ word }}</span></label>
                         {% endfor %}
                     </div>
-                    <p class="streaming-source">Streaming data from <a href="https://www.justwatch.com">JustWatch</a>.</p>
-                </div>
-                {% endif %}
-
-                <div class="interaction-card">
-                    <h2 class="interaction-title">{% if my_rating %}Your rating{% else %}Watched this? Rate it.{% endif %}</h2>
-                    <form action="{{ url_for('rate_movie') }}" method="POST" class="rating-form">
-                        <input type="hidden" name="imdb_id" value="{{ imdb_id }}">
-                        <select name="rating" id="rating" aria-label="Your rating" required>
-                            <option value="" disabled {% if not my_rating %}selected{% endif %}>Choose a rating</option>
-                            <option value="5" {% if my_rating == 5 %}selected{% endif %}>⭐⭐⭐⭐⭐ Masterpiece</option>
-                            <option value="4" {% if my_rating == 4 %}selected{% endif %}>⭐⭐⭐⭐ Great</option>
-                            <option value="3" {% if my_rating == 3 %}selected{% endif %}>⭐⭐⭐ Good</option>
-                            <option value="2" {% if my_rating == 2 %}selected{% endif %}>⭐⭐ Fair</option>
-                            <option value="1" {% if my_rating == 1 %}selected{% endif %}>⭐ Poor</option>
-                        </select>
-                        <button type="submit">Save rating</button>
-                    </form>
-                </div>
-            </div>
+                </fieldset>
+                <button class="btn">Save rating</button>
+            </form>
         </div>
-
-        {% if movie.additional_backdrops %}
-        <div class="backdrops">
-            <h2 class="backdrops-title">Scenes & Backdrops</h2>
-            <div class="backdrop-grid">
-                {% for backdrop in movie.additional_backdrops %}
-                    {% if backdrop %}
-                        <img src="{{ backdrop }}" alt="Movie backdrop" class="backdrop-img" onerror="this.style.display='none'">
-                    {% endif %}
-                {% endfor %}
-            </div>
-        </div>
-        {% endif %}
     </div>
+    <script>
+        // "en" becomes "English"; unknown codes stay as they are
+        try { language.textContent = new Intl.DisplayNames(['en'], { type: 'language' }).of(language.textContent); } catch (e) {}
+        // Back to the page you came from, with its scroll position. Straight after rating, the link goes Home instead
+        back.addEventListener('click', e => {
+            const from = document.referrer && new URL(document.referrer);
+            if (from && from.origin === location.origin && from.pathname !== location.pathname) { e.preventDefault(); history.back(); }
+        });
+    </script>
 {% endblock %}

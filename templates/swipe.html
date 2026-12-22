@@ -1,285 +1,56 @@
 {% extends 'base.html' %}
+{% from '_ui.html' import deck, taste_bars %}
 {% block title %}Discover{% endblock %}
 {% block head %}
     <style>
-        main { display: flex; }
-        .swipe-container {
-            width: 100%;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            padding: 24px 16px;
-            box-sizing: border-box;
-            overflow-x: hidden;
-            background: radial-gradient(circle at center, var(--surface) 0%, var(--background) 100%);
+        .discover { display: grid; gap: 24px 56px; padding: 16px var(--gutter) 32px; }
+        @media (max-width: 999px) {
+            .discover .taste { order: -1; --row: 24px; --rows: 3; display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: baseline; }
+            .discover .taste h2 { font-size: var(--t-lg); }
+            .discover .taste-list { grid-column: 1 / -1; order: 1; margin-top: 4px; }
+            .discover .taste-list li { font-size: var(--t-sm); }
+            .discover .taste-bar { height: 8px; }
+            .discover .taste-note { min-height: 0; margin: 0; font-size: var(--t-sm); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         }
-
-        /* Poster width follows the viewport height, so card + buttons fit without scrolling */
-        .card-container { position: relative; width: clamp(170px, calc((100dvh - 390px) * 2 / 3), 320px); }
-
-        .movie-card {
-            width: 100%;
-            border-radius: var(--radius-md);
-            box-shadow: var(--shadow-lg);
-            cursor: grab;
-            touch-action: pan-y;
-            user-select: none;
-            background-color: var(--surface-elevated);
-            border: 1px solid var(--border-subtle);
-            overflow: hidden;
+        @media (max-width: 767px) {
+            .discover { padding-block: 0 24px; gap: 14px; }
+            .discover .deck { --deck-w: clamp(110px, calc((100dvh - 396px) * 2 / 3), 320px); gap: 14px; }
+            .discover .deck-buttons { margin-top: 12px; }
         }
-        .movie-card.leaving { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
-        .movie-card.loading { cursor: default; }
-        .movie-card.loading .poster { visibility: hidden; }
-
-        .movie-card.swiped-right { animation: swipeRight 0.5s forwards; }
-        .movie-card.swiped-left { animation: swipeLeft 0.5s forwards; }
-
-        @keyframes swipeRight { to { transform: translateX(150%) rotate(45deg); opacity: 0; } }
-        @keyframes swipeLeft { to { transform: translateX(-150%) rotate(-45deg); opacity: 0; } }
-
-        .poster { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; }
-
-        /* Under the poster, so it stays readable on bright artwork. Fixed height: buttons never jump */
-        .info { padding: var(--spacing-sm) var(--spacing-md); height: 116px; overflow: hidden; text-align: left; }
-        .info h2 { font-size: var(--text-base); line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-        .info p { margin: 4px 0 0; font-size: var(--text-sm); line-height: 1.4; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .info span:not(:empty) + span:not(:empty) { margin-left: 12px; }
-
-        .swipe-buttons {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: var(--spacing-md);
-            margin-top: var(--spacing-md);
+        @media (min-width: 540px) and (max-width: 767px) and (max-height: 500px) {  /* phone held sideways */
+            .discover .taste { order: 1; }
+            .discover .deck { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 36px; --deck-w: calc((100dvh - 150px) * 2 / 3); }
         }
-
-        .swipe-btn {
-            width: 64px; height: 64px;
-            border-radius: 50%;
-            display: flex; justify-content: center; align-items: center;
-            cursor: pointer; font-size: var(--text-lg); font-family: inherit; padding: 0;
-            box-shadow: var(--shadow-md);
-            transition: var(--transition-fast);
-            border: 2px solid var(--border-subtle);
+        @media (max-width: 767px) and (min-height: 780px) {  /* tall phones have room for the plot */
+            .discover .deck { --deck-w: clamp(140px, calc((100dvh - 456px) * 2 / 3), 320px); }
+            .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; }
         }
-        .swipe-btn:hover { transform: scale(1.15); }
-        .swipe-btn:disabled, .undo-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
-        .undo-btn { min-width: 64px; min-height: 44px; padding: 0 12px; font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); background: var(--surface-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); cursor: pointer; }
-        .undo-btn:hover:enabled { border-color: var(--text-muted); }
-
-        .dislike-btn {
-            background: var(--danger-strong);
-            color: var(--text-primary);
-            border-color: rgba(231,76,60,0.3);
+        @media (min-width: 768px) {
+            .discover .deck { grid-template-columns: auto minmax(0, 1fr); gap: clamp(40px, 5vw, 72px); align-items: center; justify-items: start; --deck-w: clamp(200px, calc((100dvh - 170px) * 2 / 3), 380px); }
+            .discover .deck-info, .discover .deck-info .facts { text-align: left; justify-content: flex-start; }
+            .discover .deck-info h2 { font-size: clamp(2rem, 1.2rem + 2.5vw, 3.5rem); -webkit-line-clamp: 3; }
+            .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 16px; max-width: 60ch; }
+            .discover .deck-buttons { margin: 24px 0 0; }
+            .discover .deck-hint { display: block; margin-top: 14px; font-size: var(--t-sm); color: var(--ink-2); }
         }
-        .like-btn {
-            background: var(--success-strong);
-            color: var(--text-primary);
-            border-color: rgba(46,204,113,0.3);
+        @media (min-width: 1000px) {
+            .discover { grid-template-columns: minmax(0, 1fr) 260px; align-items: center; min-height: calc(100dvh - 130px); }
         }
-        .swipe-hint { margin: var(--spacing-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
-
-        .back-button {
-            background: var(--surface-elevated);
-            color: var(--text-primary);
-            border: 1px solid var(--border-subtle);
-            padding: 10px 24px;
-            border-radius: var(--radius-lg);
-            cursor: pointer;
-            text-decoration: none;
-            margin-top: var(--spacing-md);
-            font-weight: 500;
-            font-size: var(--text-sm);
-            transition: var(--transition-fast);
-            display: inline-flex; align-items: center; gap: 6px;
-        }
-        .back-button:hover {
-            background: var(--surface);
-            transform: translateY(-2px);
-            border-color: var(--text-muted);
-        }
-
-        .swipe-overlay {
-            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-            display: flex; justify-content: center; align-items: center;
-            font-size: var(--text-xl); font-weight: bold;
-            opacity: 0; transition: opacity 0.3s;
-            pointer-events: none;
-            font-family: 'Poppins', sans-serif;
-        }
-        .swipe-overlay.like {
-            background-color: rgba(46, 213, 115, 0.3);
-            color: var(--success);
-            border: 4px solid var(--success);
-            border-radius: var(--radius-md);
-        }
-        .swipe-overlay.dislike {
-            background-color: rgba(255, 71, 87, 0.3);
-            color: var(--danger);
-            border: 4px solid var(--danger);
-            border-radius: var(--radius-md);
-        }
-
-        @media (max-width: 768px) {
-            .swipe-container { padding: 12px 16px; justify-content: flex-start; }
-            .card-container { width: clamp(170px, calc((100dvh - 385px) * 2 / 3), 300px); }
-            .swipe-hint { display: none; }
-            .swipe-btn { width: 54px; height: 54px; font-size: var(--text-lg); }
-        }
-        @keyframes fadeOut { to { opacity: 0; } }
-        @media (prefers-reduced-motion: reduce) {
-            .movie-card.swiped-right, .movie-card.swiped-left { animation: fadeOut 0.2s forwards; }
-            .swipe-btn:hover, .back-button:hover { transform: none; }
-        }
+        @media (hover: none) { .discover .deck-hint { display: none; } }
     </style>
 {% endblock %}
 {% block content %}
-    <div class="swipe-container">
-        <h1 class="visually-hidden">Discover movies</h1>
-        {% if movies %}
-        <div class="card-container">
-            <div class="movie-card loading" id="currentCard">
-                <div class="swipe-overlay like" aria-hidden="true">LIKE!</div>
-                <div class="swipe-overlay dislike" aria-hidden="true">NOPE!</div>
-                <img src="{{ movies[0].poster }}" alt="" class="poster" draggable="false">
-                <div class="info" aria-live="polite">
-                    <h2></h2>
-                    <p><span class="year"></span><span class="rating"></span></p>
-                    <p class="genres"></p>
-                </div>
-            </div>
-        </div>
-        <div class="swipe-buttons">
-            <button type="button" class="swipe-btn dislike-btn" id="dislikeBtn" aria-label="Dislike" aria-keyshortcuts="ArrowLeft">✕</button>
-            <button type="button" class="undo-btn" id="undoBtn" disabled>Undo</button>
-            <button type="button" class="swipe-btn like-btn" id="likeBtn" aria-label="Like" aria-keyshortcuts="ArrowRight">❤</button>
-        </div>
-        <p class="swipe-hint">Tip: use ← and → keys</p>
-        <a href="{{ url_for('home') }}" class="back-button">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
-            Back to Home
-        </a>
-        {% else %}
-        <div style="text-align: center; max-width: 400px;">
-            <h2 style="font-size: var(--text-lg); margin-bottom: 10px;">We can't load movies right now</h2>
-            <p style="color: var(--text-secondary); margin: 0;">Our movie source isn't answering. Try again in a few minutes.</p>
-            <a href="{{ url_for('swipe') }}" class="back-button">Try again</a>
-        </div>
-        {% endif %}
-    </div>
-
+    <h1 class="visually-hidden">Discover movies</h1>
     {% if movies %}
-    <script>
-        const card = document.getElementById('currentCard');
-        const likeBtn = document.getElementById('likeBtn'), dislikeBtn = document.getElementById('dislikeBtn'), undoBtn = document.getElementById('undoBtn');
-        const swipeThreshold = 100;
-
-        let current = null, saving = 0;
-        let last = null;                       // { movie, saved } for Undo
-        const queue = {{ movies|tojson }};     // cards waiting behind the current one
-        const shown = new Set(queue.map(m => m.imdb_id));
-
-        function showMovie(movie) {
-            current = movie || null;
-            card.classList.toggle('loading', !current);
-            likeBtn.disabled = dislikeBtn.disabled = !current;
-            const set = (selector, text) => card.querySelector(selector).textContent = text;
-            const waiting = saving ? 'Finding more movies…' : "We can't load more movies right now. Try again in a few minutes.";
-            set('h2', current ? current.title : waiting);
-            set('.year', current && current.year !== 'N/A' ? current.year : '');
-            set('.rating', current && current.rating !== 'N/A' ? `⭐ ${current.rating}` : '');
-            set('.genres', current ? current.genres.slice(0, 3).join(', ') : '');
-            const poster = card.querySelector('.poster');
-            poster.onerror = () => { poster.onerror = null; poster.src = 'https://via.placeholder.com/300x450?text=No+Poster'; };
-            if (current) poster.src = current.poster;
-            if (queue[0]) new Image().src = queue[0].poster;   // have the next poster ready
-        }
-
-        async function handleSwipe(action) {
-            if (!current) return;
-            const movie = current;
-
-            // A copy flies off while the next card is already usable, so quick swipes are never dropped
-            const ghost = card.cloneNode(true);
-            ghost.removeAttribute('id');
-            ghost.setAttribute('aria-hidden', 'true');
-            ghost.classList.add('leaving', action === 'like' ? 'swiped-right' : 'swiped-left');
-            ghost.querySelector(`.swipe-overlay.${action}`).style.opacity = 1;
-            ghost.addEventListener('animationend', () => ghost.remove());
-            card.after(ghost);
-            card.style.transition = 'none';
-            moveCard(0, 0);
-
-            saving++;
-            const saved = postForm('{{ url_for("swipe") }}', { imdb_id: movie.imdb_id, action, shown: [...shown].join() });
-            last = { movie, saved };
-            undoBtn.disabled = false;
-            showMovie(queue.shift());
-            try {
-                for (const m of (await saved).movies) {
-                    if (queue.length < 5 && !shown.has(m.imdb_id)) { shown.add(m.imdb_id); queue.push(m); }
-                }
-            } catch (err) {
-                queue.unshift(movie);
-                if (last && last.movie === movie) { last = null; undoBtn.disabled = true; }
-                toast(`${movie.title} didn't save, so it will come up again.`);
-            }
-            saving--;
-            if (!current) showMovie(queue.shift());
-        }
-
-        async function undo() {
-            const undoing = last, movie = undoing.movie;
-            last = null; undoBtn.disabled = true;
-            try { await undoing.saved; } catch (err) { return; }   // never saved: handleSwipe already put it back
-            try {
-                await postForm('{{ url_for("feedback") }}', { imdb_id: movie.imdb_id, action: 'undo' });
-                if (current) queue.unshift(current);
-                showMovie(movie);
-                toast(`Undone. ${movie.title} is back.`);
-            } catch (err) {
-                if (!last) { last = undoing; undoBtn.disabled = false; }
-                toast("Undo didn't save. Try again.");
-            }
-        }
-
-        likeBtn.addEventListener('click', () => handleSwipe('like'));
-        dislikeBtn.addEventListener('click', () => handleSwipe('dislike'));
-        undoBtn.addEventListener('click', undo);
-        document.addEventListener('keydown', e => {
-            if (e.repeat || e.target.closest('input, textarea, select')) return;   // repeat: a held key must not judge a whole queue
-            if (e.key === 'ArrowRight') handleSwipe('like');
-            else if (e.key === 'ArrowLeft') handleSwipe('dislike');
-        });
-
-        function moveCard(x, y) {
-            card.style.transform = x || y ? `translate(${x}px, ${y}px) rotate(${x * 0.1}deg)` : '';
-            card.querySelector('.swipe-overlay.like').style.opacity = x > 50 ? Math.min(x / 100, 1) : 0;
-            card.querySelector('.swipe-overlay.dislike').style.opacity = x < -50 ? Math.min(-x / 100, 1) : 0;
-        }
-
-        // Pointer events cover mouse, touch and pen
-        let start = null;
-        card.addEventListener('pointerdown', e => {
-            if (!current || e.button) return;
-            start = { x: e.clientX, y: e.clientY };
-            card.setPointerCapture(e.pointerId);
-            card.style.transition = 'none';
-        });
-        card.addEventListener('pointermove', e => { if (start) moveCard(e.clientX - start.x, e.clientY - start.y); });
-        function endDrag(e) {
-            if (!start) return;
-            const x = e.type === 'pointerup' ? e.clientX - start.x : 0;
-            start = null;
-            if (Math.abs(x) > swipeThreshold) handleSwipe(x > 0 ? 'like' : 'dislike');
-            else { card.style.transition = 'transform 0.3s ease'; moveCard(0, 0); }
-        }
-        card.addEventListener('pointerup', endDrag);
-        card.addEventListener('pointercancel', endDrag);
-
-        showMovie(queue.shift());
-    </script>
+    <div class="discover">
+        {{ deck(movies) }}
+        {{ taste_bars(taste, "Like a movie and these bars start to move.") }}
+    </div>
+    {% else %}
+    <div class="page message">
+        <h2>We can't load movies right now</h2>
+        <p>Our movie source isn't answering. Try again in a few minutes.</p>
+        <a class="btn" href="{{ url_for('swipe') }}">Try again</a>
+    </div>
     {% endif %}
 {% endblock %}

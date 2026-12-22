@@ -1,9 +1,5 @@
 {% extends 'auth_base.html' %}
-{% block title %}Sign In{% endblock %}
-{% block heading %}Welcome Back{% endblock %}
-{% block subtitle %}Sign in to access your personalized recommendations.{% endblock %}
-{% block action %}{{ url_for('login') }}{% endblock %}
-{% block user_placeholder %}Enter your username{% endblock %}
-{% block pass_placeholder %}Enter your password{% endblock %}
-{% block submit %}Sign In{% endblock %}
+{% block title %}Sign in{% endblock %}
+{% block heading %}Sign in{% endblock %}
+{% block subtitle %}Your taste and your picks are waiting.{% endblock %}
 {% block switch %}New to MovieFlix? <a href="{{ url_for('register') }}">Create an account</a>{% endblock %}

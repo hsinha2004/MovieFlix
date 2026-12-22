@@ -1,50 +1,37 @@
 {% extends 'base.html' %}
-{% from '_movie_card.html' import card_styles, movie_card %}
-{% block title %}Search Results for "{{ keyword }}"{% endblock %}
+{% from '_ui.html' import icon, movie_card %}
+{% block title %}{% if keyword %}Results for “{{ keyword }}”{% else %}Search{% endif %}{% endblock %}
 {% block head %}
     <style>
-        .main-content { padding: var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
-
-        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: var(--text-sm); transition: var(--transition-fast); }
-        .back-btn:hover { background: var(--surface); transform: translateY(-2px); box-shadow: var(--shadow-sm); border-color: var(--text-muted); }
-        .back-btn svg { margin-right: 8px; }
-
-        .section-title { font-size: var(--text-xl); margin: 0 0 var(--spacing-lg) 0; color: var(--text-primary); font-weight: 700; position: relative; padding-bottom: 8px; }
-        .section-title::after { content: ''; position: absolute; bottom: 0; left: 0; width: 60px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; }
-
-        .movie-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--spacing-lg); padding: var(--spacing-sm) 0; }
-
-{{ card_styles() }}
-        .empty-state { text-align: center; padding: var(--spacing-xl); color: var(--text-muted); font-size: var(--text-base); }
-
-        @media (max-width: 768px) {
-            .main-content { padding: var(--spacing-md) var(--spacing-sm); }
-            .movie-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--spacing-md); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .back-btn:hover { transform: none; }
-        }
+        .search-form { position: relative; max-width: 640px; }
+        .search-form .field { min-height: 56px; padding: 0 56px 0 18px; font-size: var(--t-lg); }
+        .search-form button { width: 52px; }
+        .results-title { margin: 28px 0 16px; overflow-wrap: anywhere; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 40vw), 1fr)); gap: 28px 20px; }
+        @media (max-width: 767px) { .grid { gap: 20px 14px; } }
+        .search-help { margin-top: 28px; max-width: 48ch; color: var(--ink-2); }
+        .search-help h2 { margin-bottom: 8px; color: var(--ink); overflow-wrap: anywhere; }
     </style>
 {% endblock %}
 {% block content %}
-    <div class="main-content">
-        <a href="{{ url_for('home') }}" class="back-btn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6"></path>
-            </svg>
-            Back to Recommendations
-        </a>
-
-        <h1 class="section-title">Search Results for "{{ keyword }}"</h1>
-
+    <div class="page">
+        <h1 class="visually-hidden">Search</h1>
+        <form class="search-form" role="search" action="{{ url_for('search') }}">
+            <input class="field" type="search" name="q" value="{{ keyword }}" placeholder="Search movies" aria-label="Search movies" enterkeyhint="search"{% if not keyword %} autofocus{% endif %}>
+            <button aria-label="Search">{{ icon('search') }}</button>
+        </form>
         {% if movies %}
-            <div class="movie-grid">
-                {% for movie in movies %}
-                {{ movie_card(movie) }}
-                {% endfor %}
-            </div>
+        <h2 class="results-title">Results for “{{ keyword }}”</h2>
+        <div class="grid">
+            {% for movie in movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}
+        </div>
+        {% elif keyword %}
+        <div class="search-help">
+            <h2>No movies match “{{ keyword }}”</h2>
+            <p>Check the spelling, or try fewer words.</p>
+        </div>
         {% else %}
-            <div class="empty-state">No movies found matching your search. Try different keywords.</div>
+        <p class="search-help">Type a movie title. Part of the title is enough.</p>
         {% endif %}
     </div>
 {% endblock %}
