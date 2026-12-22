@@ -3,6 +3,7 @@ import json
 import logging
 import numpy as np
 import random
+import re
 import sqlite3
 import requests
 from requests.adapters import HTTPAdapter
@@ -177,7 +178,6 @@ def get_movie_details(imdb_id):
                     'imdbRating': details.get('vote_average') or 'N/A',
                     'Year': year,
                     'Runtime': details.get('runtime') or 'N/A',
-                    'Rated': 'R' if details.get('adult') else 'PG',
                     'Plot': details.get('overview') or 'N/A',
                     'Genre': genre_str,
                     'Director': 'N/A',
@@ -619,6 +619,7 @@ def init_db():
                          user_id TEXT,
                          imdb_id TEXT,
                          rating INTEGER)''')
+        conn.execute('CREATE TABLE IF NOT EXISTS login_attempts (username TEXT COLLATE NOCASE, at INTEGER)')
         conn.commit()
 
     check_and_add_timestamp_column()
@@ -664,6 +665,19 @@ def landing():
         return redirect(url_for('home'))
     return render_template('landing.html')
 
+MAX_LOGIN_ATTEMPTS = 5
+LOGIN_LOCK_SECONDS = 15 * 60
+
+def claim_login_attempt(username):
+    """Use up one login attempt; False when the username is locked. One INSERT, so parallel guesses can't slip past."""
+    # shortcut: locks per username, so a stranger can lock someone out for 15 min; add the client IP if that gets abused
+    now = int(time.time())
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM login_attempts WHERE at <= ?", (now - LOGIN_LOCK_SECONDS,))
+        return conn.execute("""INSERT INTO login_attempts SELECT ?, ?
+                               WHERE (SELECT COUNT(*) FROM login_attempts WHERE username = ?) < ?""",
+                            (username, now, username, MAX_LOGIN_ATTEMPTS)).rowcount == 1
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if 'user_id' in session:
@@ -671,14 +685,20 @@ def login():
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
+        attempt_key = username.strip()[:64]
+        if not claim_login_attempt(attempt_key):
+            flash('Too many wrong passwords. Wait 15 minutes, then try again.', 'error')
+            return render_template('login.html'), 429
         with sqlite3.connect(DB_PATH) as conn:
-            cursor = conn.execute("SELECT id, password FROM users WHERE username = ?", (username,))
-            user = cursor.fetchone()
+            # Exact match first: older accounts may differ only by case
+            user = conn.execute("""SELECT id, password, username FROM users WHERE username COLLATE NOCASE IN (?, ?)
+                                   ORDER BY username = ? DESC LIMIT 1""", (username, username.strip(), username)).fetchone()
             if user and check_password_hash(user[1], password):
+                conn.execute("DELETE FROM login_attempts WHERE username = ?", (attempt_key,))
                 session['user_id'] = user[0]
-                session['username'] = username
+                session['username'] = user[2]
                 return redirect(url_for('home'))
-            flash('Invalid username or password', 'error')
+        flash('Invalid username or password', 'error')
     return render_template('login.html')
 
 @app.route('/register', methods=['GET', 'POST'])
@@ -686,21 +706,22 @@ def register():
     if 'user_id' in session:
         return redirect(url_for('home'))
     if request.method == 'POST':
-        username = request.form['username']
+        username = request.form['username'].strip()
         password = request.form['password']
-        hashed = generate_password_hash(password)
-        try:
+        if not re.fullmatch(r'[A-Za-z0-9_]{3,30}', username):
+            flash('Use 3 to 30 letters, numbers or underscores for the username.', 'error')
+        elif len(password) < 8:
+            flash('Use at least 8 characters for the password.', 'error')
+        else:
             with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("INSERT INTO users (username, password) VALUES (?, ?)", (username, hashed))
-                conn.commit()
-                # auto login
-                cursor = conn.execute("SELECT id FROM users WHERE username = ?", (username,))
-                session['user_id'] = cursor.fetchone()[0]
+                created = conn.execute("""INSERT INTO users (username, password) SELECT ?, ?
+                                          WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)""",
+                                       (username, generate_password_hash(password), username))
+            if created.rowcount == 1:
+                session['user_id'] = created.lastrowid
                 session['username'] = username
-            return redirect(url_for('home'))
-        except sqlite3.IntegrityError:
-            flash('Username already exists! Please sign in.', 'error')
-            return redirect(url_for('login'))
+                return redirect(url_for('home'))
+            flash("That username is taken. Choose another, or sign in if it's yours.", 'error')
     return render_template('register.html')
 
 @app.route('/logout')

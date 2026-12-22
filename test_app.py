@@ -84,6 +84,36 @@ assert r.status_code == 404 and 'Sign in' in r.text and 'Log out' not in r.text
 # A failed login keeps the username
 assert 'value="harsh"' in m.app.test_client().post('/login', data={'username': 'harsh', 'password': 'wrong'}).text
 
+# Sign-up rejects weak input and look-alike names; it never creates the account
+def auth(path, username, password):
+    c = m.app.test_client()
+    return c.post(path, data={'username': username, 'password': password})
+def user_count():
+    with m.sqlite3.connect(m.DB_PATH) as conn:
+        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+for name, pw in [('', 'long enough'), ('   ', 'long enough'), ('a' * 31, 'long enough'), ('a b', 'long enough'), ('newbie', ''), ('newbie', '7 chars')]:
+    assert auth('/register', name, pw).status_code == 200 and user_count() == 0, (name, pw)
+assert auth('/register', 'Newbie_1', 'long enough').status_code == 302 and user_count() == 1
+r = auth('/register', 'newbie_1', 'long enough')
+assert user_count() == 1 and 'taken' in r.text and 'value="newbie_1"' in r.text
+
+# Accounts made before these rules still work: short password, odd name, names differing only by case
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    for name, pw in [('old user!', 'x'), ('Twin', 'first'), ('twin', 'second')]:
+        conn.execute("INSERT INTO users (username, password) VALUES (?, ?)", (name, m.generate_password_hash(pw)))
+for name, pw in [('old user!', 'x'), ('Twin', 'first'), ('twin', 'second'), ('NEWBIE_1 ', 'long enough')]:
+    assert auth('/login', name, pw).status_code == 302, name
+
+# Five wrong passwords lock that username only, in any case, until 15 minutes pass; a good login clears the count
+assert [auth('/login', 'Newbie_1', 'wrong').status_code for _ in range(4)] == [200] * 4
+assert auth('/login', 'newbie_1', 'long enough').status_code == 302
+assert [auth('/login', n, 'wrong').status_code for n in ('Newbie_1', 'newbie_1', 'Newbie_1', 'NEWBIE_1', 'newbie_1', 'newbie_1')] == [200] * 5 + [429]
+assert auth('/login', 'Newbie_1', 'long enough').status_code == 429
+assert auth('/login', 'twin', 'second').status_code == 302
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("UPDATE login_attempts SET at = at - ?", (m.LOGIN_LOCK_SECONDS,))
+assert auth('/login', 'Newbie_1', 'long enough').status_code == 302
+
 # Personal pages are not marked publicly cacheable
 with m.app.test_request_context('/'):
     m.app.preprocess_request()

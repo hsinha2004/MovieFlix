@@ -3,8 +3,8 @@
 {% block heading %}Create Account{% endblock %}
 {% block subtitle %}Join MovieFlix and get AI-powered movie picks.{% endblock %}
 {% block action %}{{ url_for('register') }}{% endblock %}
-{% block user_placeholder %}Choose a username{% endblock %}
-{% block pass_placeholder %}Create a password{% endblock %}
+{% block user_placeholder %}3 to 30 letters, numbers or _{% endblock %}
+{% block pass_placeholder %}At least 8 characters{% endblock %}
 {% block pass_autocomplete %}new-password{% endblock %}
 {% block submit %}Create Account{% endblock %}
 {% block switch %}Already have an account? <a href="{{ url_for('login') }}">Sign in</a>{% endblock %}

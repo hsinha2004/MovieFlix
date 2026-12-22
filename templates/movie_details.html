@@ -102,9 +102,8 @@
                         {{ '%.1f'|format(movie.imdbRating|float) }}
                     </span>
                     {% endif %}
-                    {% if movie.Year and movie.Year != "N/A" %}<span>{{ movie.Year }}</span> •{% endif %}
-                    {% if movie.Runtime and movie.Runtime != "N/A" %}<span>{{ movie.Runtime|runtime }}</span> •{% endif %}
-                    {% if movie.Rated and movie.Rated != "N/A" %}<span>{{ movie.Rated }}</span>{% endif %}
+                    {% if movie.Year and movie.Year != "N/A" %}<span>{{ movie.Year }}</span>{% endif %}
+                    {% if movie.Runtime and movie.Runtime != "N/A" %}<span>{{ movie.Runtime|runtime }}</span>{% endif %}
                 </div>
 
                 {% if movie.Plot and movie.Plot != "N/A" %}
