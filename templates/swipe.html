@@ -2,42 +2,36 @@
 {% block title %}Discover{% endblock %}
 {% block head %}
     <style>
+        main { display: flex; }
         .swipe-container {
             width: 100%;
-            min-height: 100dvh;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            padding: 72px 16px 24px;
+            padding: 24px 16px;
             box-sizing: border-box;
             overflow-x: hidden;
             background: radial-gradient(circle at center, var(--surface) 0%, var(--background) 100%);
         }
 
-        /* Shrinks with the viewport so card + buttons fit without scrolling on short screens */
-        .card-container {
-            position: relative;
-            height: clamp(300px, calc(100dvh - 280px), 480px);
-            aspect-ratio: 2 / 3;
-            margin-bottom: var(--spacing-lg);
-            perspective: 1000px;
-        }
+        /* Poster width follows the viewport height, so card + buttons fit without scrolling */
+        .card-container { position: relative; width: clamp(170px, calc((100dvh - 390px) * 2 / 3), 320px); }
 
         .movie-card {
-            position: absolute;
             width: 100%;
-            height: 100%;
-            transform-style: preserve-3d;
-            transition: var(--transition-smooth);
             border-radius: var(--radius-md);
             box-shadow: var(--shadow-lg);
             cursor: grab;
             touch-action: pan-y;
-            background-color: var(--surface);
+            user-select: none;
+            background-color: var(--surface-elevated);
             border: 1px solid var(--border-subtle);
             overflow: hidden;
         }
+        .movie-card.leaving { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
+        .movie-card.loading { cursor: default; }
+        .movie-card.loading .poster { visibility: hidden; }
 
         .movie-card.swiped-right { animation: swipeRight 0.5s forwards; }
         .movie-card.swiped-left { animation: swipeLeft 0.5s forwards; }
@@ -45,28 +39,19 @@
         @keyframes swipeRight { to { transform: translateX(150%) rotate(45deg); opacity: 0; } }
         @keyframes swipeLeft { to { transform: translateX(-150%) rotate(-45deg); opacity: 0; } }
 
-        .poster {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: var(--radius-md);
-        }
+        .poster { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; }
 
-        .info {
-            position: absolute;
-            bottom: 0; left: 0; right: 0;
-            background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 60%, transparent 100%);
-            padding: var(--spacing-md);
-            border-radius: 0 0 var(--radius-md) var(--radius-md);
-            text-align: left;
-        }
-        .info h2 { margin: 0 0 var(--spacing-xs) 0; font-size: 1.25rem; color: var(--text-primary); }
-        .info p { margin: var(--spacing-xs) 0; font-size: 0.9rem; color: var(--text-secondary); }
+        /* Under the poster, so it stays readable on bright artwork. Fixed height: buttons never jump */
+        .info { padding: var(--spacing-sm) var(--spacing-md); height: 116px; overflow: hidden; text-align: left; }
+        .info h2 { font-size: var(--text-base); line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        .info p { margin: 4px 0 0; font-size: var(--text-sm); line-height: 1.4; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .info span:not(:empty) + span:not(:empty) { margin-left: 12px; }
 
         .swipe-buttons {
             display: flex;
             justify-content: center;
-            gap: 40px;
+            align-items: center;
+            gap: var(--spacing-md);
             margin-top: var(--spacing-md);
         }
 
@@ -74,12 +59,15 @@
             width: 64px; height: 64px;
             border-radius: 50%;
             display: flex; justify-content: center; align-items: center;
-            cursor: pointer; font-size: 1.5rem; font-family: inherit; padding: 0;
+            cursor: pointer; font-size: var(--text-lg); font-family: inherit; padding: 0;
             box-shadow: var(--shadow-md);
             transition: var(--transition-fast);
             border: 2px solid var(--border-subtle);
         }
         .swipe-btn:hover { transform: scale(1.15); }
+        .swipe-btn:disabled, .undo-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+        .undo-btn { min-width: 64px; min-height: 44px; padding: 0 12px; font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); background: var(--surface-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); cursor: pointer; }
+        .undo-btn:hover:enabled { border-color: var(--text-muted); }
 
         .dislike-btn {
             background: var(--danger-strong);
@@ -91,7 +79,7 @@
             color: var(--text-primary);
             border-color: rgba(46,204,113,0.3);
         }
-        .swipe-hint { margin: var(--spacing-sm) 0 0; font-size: 0.85rem; color: var(--text-muted); }
+        .swipe-hint { margin: var(--spacing-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 
         .back-button {
             background: var(--surface-elevated);
@@ -103,7 +91,7 @@
             text-decoration: none;
             margin-top: var(--spacing-md);
             font-weight: 500;
-            font-size: 0.9rem;
+            font-size: var(--text-sm);
             transition: var(--transition-fast);
             display: inline-flex; align-items: center; gap: 6px;
         }
@@ -116,7 +104,7 @@
         .swipe-overlay {
             position: absolute; top: 0; left: 0; right: 0; bottom: 0;
             display: flex; justify-content: center; align-items: center;
-            font-size: 2rem; font-weight: bold;
+            font-size: var(--text-xl); font-weight: bold;
             opacity: 0; transition: opacity 0.3s;
             pointer-events: none;
             font-family: 'Poppins', sans-serif;
@@ -135,13 +123,10 @@
         }
 
         @media (max-width: 768px) {
-            .swipe-container { padding-top: 168px; justify-content: flex-start; }  /* header wraps to 3 rows */
-            .card-container { height: clamp(260px, calc(100dvh - 400px), 420px); }
+            .swipe-container { padding: 12px 16px; justify-content: flex-start; }
+            .card-container { width: clamp(170px, calc((100dvh - 385px) * 2 / 3), 300px); }
             .swipe-hint { display: none; }
-            .info h2 { font-size: 1.1rem; }
-            .info p { font-size: 0.85rem; }
-            .swipe-btn { width: 54px; height: 54px; font-size: 1.25rem; }
-            .swipe-overlay { font-size: 1.75rem; }
+            .swipe-btn { width: 54px; height: 54px; font-size: var(--text-lg); }
         }
         @keyframes fadeOut { to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
@@ -153,146 +138,148 @@
 {% block content %}
     <div class="swipe-container">
         <h1 class="visually-hidden">Discover movies</h1>
-        {% if movie %}
+        {% if movies %}
         <div class="card-container">
-            <div class="movie-card" id="currentCard">
-                <div class="swipe-overlay like" id="likeOverlay" aria-hidden="true">LIKE!</div>
-                <div class="swipe-overlay dislike" id="dislikeOverlay" aria-hidden="true">NOPE!</div>
-                <img src="{{ movie.poster }}" alt="{{ movie.title }} Poster" class="poster" id="swipePoster" onerror="this.src='https://via.placeholder.com/300x450?text=No+Poster'">
+            <div class="movie-card loading" id="currentCard">
+                <div class="swipe-overlay like" aria-hidden="true">LIKE!</div>
+                <div class="swipe-overlay dislike" aria-hidden="true">NOPE!</div>
+                <img alt="" class="poster" draggable="false">
                 <div class="info" aria-live="polite">
-                    <h2>{{ movie.title }}</h2>
-                    <p>({{ movie.year }})</p>
-                    <p>⭐ Rating: {{ movie.rating }}</p>
-                    <p>Genres: {{ movie.genres|join(', ') }}</p>
+                    <h2></h2>
+                    <p><span class="year"></span><span class="rating"></span></p>
+                    <p class="genres"></p>
                 </div>
             </div>
         </div>
         <div class="swipe-buttons">
             <button type="button" class="swipe-btn dislike-btn" id="dislikeBtn" aria-label="Dislike" aria-keyshortcuts="ArrowLeft">✕</button>
+            <button type="button" class="undo-btn" id="undoBtn" disabled>Undo</button>
             <button type="button" class="swipe-btn like-btn" id="likeBtn" aria-label="Like" aria-keyshortcuts="ArrowRight">❤</button>
         </div>
         <p class="swipe-hint">Tip: use ← and → keys</p>
         <a href="{{ url_for('home') }}" class="back-button">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
             Back to Home
         </a>
         {% else %}
-        <div class="empty-state" style="text-align: center; padding: 20px; max-width: 400px; margin: 0 auto;">
-            <h2 style="font-family: 'Poppins', sans-serif; font-size: 1.5rem; margin-bottom: 10px; color: var(--text-primary);">No Movies Available</h2>
-            <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 20px;">
-                We couldn't fetch movies from the server right now. This is usually caused by a missing or invalid TMDB API Key. Please verify your system configuration!
-            </p>
-            <a href="{{ url_for('home') }}" class="back-button" style="margin-top: 0;">Back to Home</a>
+        <div style="text-align: center; max-width: 400px;">
+            <h2 style="font-size: var(--text-lg); margin-bottom: 10px;">We can't load movies right now</h2>
+            <p style="color: var(--text-secondary); margin: 0;">Our movie source isn't answering. Try again in a few minutes.</p>
+            <a href="{{ url_for('swipe') }}" class="back-button">Try again</a>
         </div>
         {% endif %}
     </div>
 
-    {% if movie %}
+    {% if movies %}
     <script>
         const card = document.getElementById('currentCard');
-        const likeOverlay = document.getElementById('likeOverlay');
-        const dislikeOverlay = document.getElementById('dislikeOverlay');
-
-        let startX = 0, startY = 0;
-        let moveX = 0, moveY = 0;
-        let isDragging = false;
+        const likeBtn = document.getElementById('likeBtn'), dislikeBtn = document.getElementById('dislikeBtn'), undoBtn = document.getElementById('undoBtn');
         const swipeThreshold = 100;
-        let imdbId = {{ movie.imdb_id|tojson }};
-        let isProcessingSwipe = false;
 
-        card.addEventListener('touchstart', handleTouchStart);
-        card.addEventListener('touchmove', handleTouchMove);
-        card.addEventListener('touchend', handleTouchEnd);
-        card.addEventListener('touchcancel', handleTouchCancel);
-        card.addEventListener('mousedown', handleMouseDown);
-        document.addEventListener('mousemove', handleMouseMove);
-        document.addEventListener('mouseup', handleMouseUp);
-        document.getElementById('likeBtn').addEventListener('click', () => handleSwipe('like'));
-        document.getElementById('dislikeBtn').addEventListener('click', () => handleSwipe('dislike'));
+        let current = null, saving = 0;
+        let last = null;                       // { movie, saved } for Undo
+        const queue = {{ movies|tojson }};     // cards waiting behind the current one
+        const shown = new Set(queue.map(m => m.imdb_id));
+
+        function showMovie(movie) {
+            current = movie || null;
+            card.classList.toggle('loading', !current);
+            likeBtn.disabled = dislikeBtn.disabled = !current;
+            const set = (selector, text) => card.querySelector(selector).textContent = text;
+            const waiting = saving ? 'Finding more movies…' : "We can't load more movies right now. Try again in a few minutes.";
+            set('h2', current ? current.title : waiting);
+            set('.year', current && current.year !== 'N/A' ? current.year : '');
+            set('.rating', current && current.rating !== 'N/A' ? `⭐ ${current.rating}` : '');
+            set('.genres', current ? current.genres.slice(0, 3).join(', ') : '');
+            const poster = card.querySelector('.poster');
+            poster.onerror = () => { poster.onerror = null; poster.src = 'https://via.placeholder.com/300x450?text=No+Poster'; };
+            if (current) poster.src = current.poster;
+            if (queue[0]) new Image().src = queue[0].poster;   // have the next poster ready
+        }
+
+        async function handleSwipe(action) {
+            if (!current) return;
+            const movie = current;
+
+            // A copy flies off while the next card is already usable, so quick swipes are never dropped
+            const ghost = card.cloneNode(true);
+            ghost.removeAttribute('id');
+            ghost.setAttribute('aria-hidden', 'true');
+            ghost.classList.add('leaving', action === 'like' ? 'swiped-right' : 'swiped-left');
+            ghost.querySelector(`.swipe-overlay.${action}`).style.opacity = 1;
+            ghost.addEventListener('animationend', () => ghost.remove());
+            card.after(ghost);
+            card.style.transition = 'none';
+            moveCard(0, 0);
+
+            saving++;
+            const saved = postForm('{{ url_for("swipe") }}', { imdb_id: movie.imdb_id, action, shown: [...shown].join() });
+            last = { movie, saved };
+            undoBtn.disabled = false;
+            showMovie(queue.shift());
+            try {
+                for (const m of (await saved).movies) {
+                    if (queue.length < 5 && !shown.has(m.imdb_id)) { shown.add(m.imdb_id); queue.push(m); }
+                }
+            } catch (err) {
+                queue.unshift(movie);
+                if (last && last.movie === movie) { last = null; undoBtn.disabled = true; }
+                toast(`${movie.title} didn't save, so it will come up again.`);
+            }
+            saving--;
+            if (!current) showMovie(queue.shift());
+        }
+
+        async function undo() {
+            const undoing = last, movie = undoing.movie;
+            last = null; undoBtn.disabled = true;
+            try { await undoing.saved; } catch (err) { return; }   // never saved: handleSwipe already put it back
+            try {
+                await postForm('{{ url_for("feedback") }}', { imdb_id: movie.imdb_id, action: 'undo' });
+                if (current) queue.unshift(current);
+                showMovie(movie);
+                toast(`Undone. ${movie.title} is back.`);
+            } catch (err) {
+                if (!last) { last = undoing; undoBtn.disabled = false; }
+                toast("Undo didn't save. Try again.");
+            }
+        }
+
+        likeBtn.addEventListener('click', () => handleSwipe('like'));
+        dislikeBtn.addEventListener('click', () => handleSwipe('dislike'));
+        undoBtn.addEventListener('click', undo);
         document.addEventListener('keydown', e => {
-            if (e.target.closest('input, textarea, select')) return;
+            if (e.repeat || e.target.closest('input, textarea, select')) return;   // repeat: a held key must not judge a whole queue
             if (e.key === 'ArrowRight') handleSwipe('like');
             else if (e.key === 'ArrowLeft') handleSwipe('dislike');
         });
 
-        function handleTouchStart(e) {
-            if (isProcessingSwipe) return;
-            startX = e.touches[0].clientX; startY = e.touches[0].clientY; moveX = 0; moveY = 0;
-            isDragging = true; card.style.transition = 'none';
+        function moveCard(x, y) {
+            card.style.transform = x || y ? `translate(${x}px, ${y}px) rotate(${x * 0.1}deg)` : '';
+            card.querySelector('.swipe-overlay.like').style.opacity = x > 50 ? Math.min(x / 100, 1) : 0;
+            card.querySelector('.swipe-overlay.dislike').style.opacity = x < -50 ? Math.min(-x / 100, 1) : 0;
         }
-        function handleTouchMove(e) {
-            if (!isDragging || isProcessingSwipe) return;
-            moveX = e.touches[0].clientX - startX; moveY = e.touches[0].clientY - startY;
-            updateCardPosition();
+
+        // Pointer events cover mouse, touch and pen
+        let start = null;
+        card.addEventListener('pointerdown', e => {
+            if (!current || e.button) return;
+            start = { x: e.clientX, y: e.clientY };
+            card.setPointerCapture(e.pointerId);
+            card.style.transition = 'none';
+        });
+        card.addEventListener('pointermove', e => { if (start) moveCard(e.clientX - start.x, e.clientY - start.y); });
+        function endDrag(e) {
+            if (!start) return;
+            const x = e.type === 'pointerup' ? e.clientX - start.x : 0;
+            start = null;
+            if (Math.abs(x) > swipeThreshold) handleSwipe(x > 0 ? 'like' : 'dislike');
+            else { card.style.transition = 'transform 0.3s ease'; moveCard(0, 0); }
         }
-        function handleTouchEnd() {
-            if (!isDragging || isProcessingSwipe) return;
-            isDragging = false;
-            if (Math.abs(moveX) > swipeThreshold) { handleSwipe(moveX > 0 ? 'like' : 'dislike'); }
-            else { resetCardPosition(); }
-        }
-        function handleTouchCancel() {
-            if (!isDragging) return;
-            isDragging = false;
-            resetCardPosition();
-        }
-        function handleMouseDown(e) {
-            if (isProcessingSwipe) return;
-            startX = e.clientX; startY = e.clientY; moveX = 0; moveY = 0;
-            isDragging = true; card.style.transition = 'none'; card.style.cursor = 'grabbing';
-        }
-        function handleMouseMove(e) {
-            if (!isDragging || isProcessingSwipe) return;
-            moveX = e.clientX - startX; moveY = e.clientY - startY;
-            updateCardPosition();
-        }
-        function handleMouseUp() {
-            if (!isDragging || isProcessingSwipe) return;
-            isDragging = false; card.style.cursor = 'grab';
-            if (Math.abs(moveX) > swipeThreshold) { handleSwipe(moveX > 0 ? 'like' : 'dislike'); }
-            else { resetCardPosition(); }
-        }
-        function updateCardPosition() {
-            const rotate = moveX * 0.1;
-            if (moveX > 50) { likeOverlay.style.opacity = Math.min(moveX / 100, 1); dislikeOverlay.style.opacity = 0; }
-            else if (moveX < -50) { dislikeOverlay.style.opacity = Math.min(Math.abs(moveX) / 100, 1); likeOverlay.style.opacity = 0; }
-            else { likeOverlay.style.opacity = 0; dislikeOverlay.style.opacity = 0; }
-            card.style.transform = `translateX(${moveX}px) translateY(${moveY}px) rotate(${rotate}deg)`;
-        }
-        function resetCardPosition() {
-            card.style.transition = 'transform 0.3s ease';
-            card.style.transform = 'translateX(0) translateY(0) rotate(0deg)';
-            likeOverlay.style.opacity = 0; dislikeOverlay.style.opacity = 0;
-        }
-        function handleSwipe(action) {
-            if (isProcessingSwipe) return;
-            isProcessingSwipe = true;
-            card.style.transition = 'transform 0.5s ease';
-            if (action === 'like') { card.classList.add('swiped-right'); likeOverlay.style.opacity = 1; }
-            else { card.classList.add('swiped-left'); dislikeOverlay.style.opacity = 1; }
-            fetch('/swipe', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-                body: `imdb_id=${encodeURIComponent(imdbId)}&action=${action}`
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success && data.movie) {
-                    setTimeout(() => {
-                        document.getElementById('swipePoster').src = data.movie.poster;
-                        document.querySelector('.info h2').textContent = data.movie.title;
-                        document.querySelectorAll('.info p')[0].textContent = `(${data.movie.year})`;
-                        document.querySelectorAll('.info p')[1].textContent = `⭐ Rating: ${data.movie.rating}`;
-                        document.querySelectorAll('.info p')[2].textContent = `Genres: ${data.movie.genres.join(', ')}`;
-                        card.classList.remove('swiped-right', 'swiped-left');
-                        resetCardPosition();
-                        imdbId = data.movie.imdb_id;
-                        isProcessingSwipe = false;
-                    }, 300);
-                } else { window.location.href = '/swipe'; }
-            })
-            .catch(error => { console.error('Fetch error:', error); window.location.href = '/swipe'; });
-        }
+        card.addEventListener('pointerup', endDrag);
+        card.addEventListener('pointercancel', endDrag);
+
+        showMovie(queue.shift());
     </script>
     {% endif %}
 {% endblock %}

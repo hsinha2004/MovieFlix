@@ -2,9 +2,9 @@
 {% block title %}{{ movie.Title }}{% endblock %}
 {% block head %}
     <style>
-        .main-content { margin-top: 80px; padding: var(--spacing-lg) var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
+        .main-content { padding: var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
 
-        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: 0.9rem; transition: var(--transition-fast); }
+        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: var(--text-sm); transition: var(--transition-fast); }
         .back-btn:hover { background: var(--surface); transform: translateY(-2px); box-shadow: var(--shadow-sm); border-color: var(--text-muted); }
         .back-btn svg { margin-right: 8px; }
 
@@ -14,48 +14,49 @@
         .movie-poster { width: 100%; border-radius: var(--radius-md); box-shadow: var(--shadow-lg), 0 0 40px rgba(0,0,0,0.5); overflow: hidden; background: var(--surface); aspect-ratio: 2/3; position: relative; }
         .movie-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-        .info-container { flex: 1; min-width: 300px; }
-        .movie-title { font-size: 3rem; margin: 0 0 var(--spacing-xs) 0; color: var(--text-primary); font-weight: 800; line-height: 1.1; }
+        .info-container { flex: 1; min-width: min(300px, 100%); }
+        .movie-title { font-size: var(--text-2xl); margin: 0 0 var(--spacing-xs) 0; color: var(--text-primary); font-weight: 800; line-height: 1.1; }
 
-        .movie-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); margin-bottom: var(--spacing-md); font-size: 1rem; color: var(--text-secondary); }
+        .movie-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); margin-bottom: var(--spacing-md); font-size: var(--text-base); color: var(--text-secondary); }
         .rating-badge { background: var(--primary-strong); color: var(--text-primary); font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; box-shadow: var(--shadow-sm); }
 
-        .movie-plot { font-size: 1.1rem; line-height: 1.7; color: var(--text-secondary); margin-bottom: var(--spacing-lg); background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border-left: 4px solid var(--primary); }
+        .movie-plot { font-size: var(--text-base); line-height: 1.7; color: var(--text-secondary); margin-bottom: var(--spacing-lg); background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border-left: 4px solid var(--primary); max-width: 64ch; }
 
-        .info-grid { display: grid; grid-template-columns: auto 1fr; gap: var(--spacing-sm) var(--spacing-md); margin-bottom: var(--spacing-lg); font-size: 0.95rem; }
+        .info-grid { display: grid; grid-template-columns: auto 1fr; gap: var(--spacing-sm) var(--spacing-md); margin-bottom: var(--spacing-lg); font-size: var(--text-sm); }
         .info-label { color: var(--text-muted); font-weight: 500; }
         .info-value { color: var(--text-primary); font-weight: 600; }
 
         .explanation { color: var(--text-secondary); font-style: italic; margin-bottom: var(--spacing-lg); }
 
         .streaming-providers { margin-bottom: var(--spacing-lg); }
-        .streaming-title { font-size: 1.25rem; margin-bottom: var(--spacing-sm); color: var(--text-primary); }
+        .streaming-title { font-size: var(--text-lg); margin-bottom: var(--spacing-sm); color: var(--text-primary); }
         .streaming-list { display: flex; gap: var(--spacing-sm); flex-wrap: wrap; }
-        .provider-badge { background: var(--surface-elevated); padding: 8px 16px; border-radius: var(--radius-xl); font-weight: 600; font-size: 0.9rem; border: 1px solid var(--border-subtle); transition: var(--transition-fast); }
+        .provider-badge { background: var(--surface-elevated); padding: 8px 16px; border-radius: var(--radius-xl); font-weight: 600; font-size: var(--text-sm); border: 1px solid var(--border-subtle); transition: var(--transition-fast); }
         .provider-badge:hover { border-color: var(--primary); background: var(--surface); box-shadow: var(--shadow-glow); }
 
         .interaction-card { background: var(--surface-elevated); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: var(--spacing-md); margin-top: var(--spacing-xl); }
-        .interaction-title { font-size: 1.2rem; color: var(--text-primary); margin: 0; }
-        .rating-form { display: flex; align-items: center; gap: var(--spacing-sm); }
-        .rating-form select { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-subtle); padding: 8px 12px; border-radius: var(--radius-sm); font-size: 1rem; outline: none; }
-        .rating-form button { background: var(--primary-strong); color: var(--text-primary); border: none; padding: 8px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; transition: var(--transition-fast); }
+        .interaction-title { font-size: var(--text-lg); color: var(--text-primary); margin: 0; }
+        .rating-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+        .rating-form select { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-subtle); padding: 8px 12px; min-height: 44px; max-width: 100%; border-radius: var(--radius-sm); font-size: var(--text-base); }
+        .rating-form button { background: var(--primary-strong); color: var(--text-primary); border: none; min-height: 44px; padding: 8px 20px; font-size: var(--text-base); border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; transition: var(--transition-fast); }
         .rating-form button:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
 
-        .flash-message { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); font-size: 0.9rem; border-left: 4px solid; }
+        .flash-message { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); font-size: var(--text-sm); border-left: 4px solid; }
         .flash-message.success { background: rgba(46,204,113,0.1); color: var(--success); border-left-color: var(--success); }
         .flash-message.error { background: rgba(231,76,60,0.1); color: var(--danger); border-left-color: var(--danger); }
 
         .backdrops { margin-top: var(--spacing-xl); }
-        .backdrops-title { font-size: 1.75rem; margin-bottom: var(--spacing-md); position: relative; padding-bottom: 8px; }
+        .backdrops-title { font-size: var(--text-xl); margin-bottom: var(--spacing-md); position: relative; padding-bottom: 8px; }
         .backdrops-title::after { content: ''; position: absolute; bottom: 0; left: 0; width: 60px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; }
         .backdrop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--spacing-md); }
         .backdrop-img { width: 100%; border-radius: var(--radius-md); aspect-ratio: 16/9; object-fit: cover; opacity: 0.8; transition: var(--transition-smooth); cursor: pointer; }
         .backdrop-img:hover { opacity: 1; transform: scale(1.02); box-shadow: var(--shadow-md); z-index: 10; position: relative; }
 
         @media (max-width: 768px) {
+            .main-content { padding: var(--spacing-md) var(--spacing-sm); }
             .movie-details { flex-direction: column; gap: var(--spacing-md); }
             .poster-container { flex: 0 0 auto; max-width: 250px; margin: 0 auto; }
-            .movie-title { font-size: 2rem; text-align: center; }
+            .movie-title { text-align: center; }
             .movie-meta { justify-content: center; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -98,11 +99,11 @@
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="Rating" role="img">
                             <path d="M12 .587l3.668 7.431 8.332 1.209-6.001 5.853 1.416 8.262L12 18.897l-7.415 3.889 1.416-8.262-6.001-5.853 8.332-1.209L12 .587z"></path>
                         </svg>
-                        {{ movie.imdbRating }}
+                        {{ '%.1f'|format(movie.imdbRating|float) }}
                     </span>
                     {% endif %}
                     {% if movie.Year and movie.Year != "N/A" %}<span>{{ movie.Year }}</span> •{% endif %}
-                    {% if movie.Runtime and movie.Runtime != "N/A" %}<span>{{ movie.Runtime }}</span> •{% endif %}
+                    {% if movie.Runtime and movie.Runtime != "N/A" %}<span>{{ movie.Runtime|runtime }}</span> •{% endif %}
                     {% if movie.Rated and movie.Rated != "N/A" %}<span>{{ movie.Rated }}</span>{% endif %}
                 </div>
 
@@ -134,7 +135,11 @@
 
                     {% if movie.Language and movie.Language != "N/A" %}
                     <div class="info-label">Language</div>
-                    <div class="info-value">{{ movie.Language }}</div>
+                    <div class="info-value" id="language">{{ movie.Language }}</div>
+                    <script>
+                        // "en" becomes "English"; unknown codes stay as they are
+                        try { language.textContent = new Intl.DisplayNames(['en'], { type: 'language' }).of(language.textContent); } catch (e) {}
+                    </script>
                     {% endif %}
                 </div>
 
@@ -150,17 +155,18 @@
                 {% endif %}
 
                 <div class="interaction-card">
-                    <h2 class="interaction-title">Watched this? Let us know.</h2>
+                    <h2 class="interaction-title">{% if my_rating %}Your rating{% else %}Watched this? Rate it.{% endif %}</h2>
                     <form action="{{ url_for('rate_movie') }}" method="POST" class="rating-form">
                         <input type="hidden" name="imdb_id" value="{{ imdb_id }}">
-                        <select name="rating" id="rating" aria-label="Your rating">
-                            <option value="5">⭐⭐⭐⭐⭐ Masterpiece</option>
-                            <option value="4">⭐⭐⭐⭐ Great</option>
-                            <option value="3">⭐⭐⭐ Good</option>
-                            <option value="2">⭐⭐ Fair</option>
-                            <option value="1">⭐ Poor</option>
+                        <select name="rating" id="rating" aria-label="Your rating" required>
+                            <option value="" disabled {% if not my_rating %}selected{% endif %}>Choose a rating</option>
+                            <option value="5" {% if my_rating == 5 %}selected{% endif %}>⭐⭐⭐⭐⭐ Masterpiece</option>
+                            <option value="4" {% if my_rating == 4 %}selected{% endif %}>⭐⭐⭐⭐ Great</option>
+                            <option value="3" {% if my_rating == 3 %}selected{% endif %}>⭐⭐⭐ Good</option>
+                            <option value="2" {% if my_rating == 2 %}selected{% endif %}>⭐⭐ Fair</option>
+                            <option value="1" {% if my_rating == 1 %}selected{% endif %}>⭐ Poor</option>
                         </select>
-                        <button type="submit">Submit Rating</button>
+                        <button type="submit">Save rating</button>
                     </form>
                 </div>
             </div>

@@ -83,6 +83,7 @@ Open your browser and navigate to `http://127.0.0.1:5000` to begin.
 ├── static/              # Images (landing background)
 └── templates/           # Server-side HTML blueprints
     ├── base.html        # Shared layout: design tokens, header, search
+    ├── _movie_card.html # Poster card shared by home and search
     ├── landing.html     # Cinematic brand landing page
     ├── login.html       # Profile login
     ├── register.html    # Profile registration

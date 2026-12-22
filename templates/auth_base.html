@@ -7,24 +7,24 @@
         .bg-gradient { position: fixed; inset: 0; z-index: 1; background: radial-gradient(ellipse at center, rgba(11,11,20,0.5) 0%, var(--background) 75%); }
 
         .auth-header { position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: 20px 50px; }
-        .auth-header .logo { font-size: 1.8rem; }
+        .auth-header .logo { font-size: var(--text-xl); }
 
         .auth-container { position: relative; z-index: 10; background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid var(--border-subtle); padding: 48px 44px 36px; border-radius: var(--radius-md); width: 100%; max-width: 380px; animation: fadeIn 0.6s var(--ease-out); }
-        .auth-container h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 8px; }
-        .auth-subtitle { color: var(--text-secondary); font-size: 0.9rem; margin: 0 0 28px; }
+        .auth-container h1 { font-size: var(--text-xl); font-weight: 700; margin-bottom: 8px; }
+        .auth-subtitle { color: var(--text-secondary); font-size: var(--text-sm); margin: 0 0 28px; }
         .form-group { margin-bottom: 16px; }
-        .form-group label { display: block; font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
-        .form-group input { width: 100%; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: 0.95rem; outline: none; transition: var(--transition-fast); }
+        .form-group label { display: block; font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary); margin-bottom: 6px; }
+        .form-group input { width: 100%; min-height: 44px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: var(--text-sm); outline: none; transition: var(--transition-fast); }
         .form-group input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); background: var(--surface-elevated); }
         .form-group input::placeholder { color: var(--text-muted); }
 
-        .btn-submit { width: 100%; padding: 13px; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 20px; transition: var(--transition-fast); letter-spacing: 0.02em; }
+        .btn-submit { width: 100%; padding: 13px; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); border: none; border-radius: var(--radius-sm); font-size: var(--text-base); font-weight: 700; cursor: pointer; margin-top: 20px; transition: var(--transition-fast); letter-spacing: 0.02em; }
         .btn-submit:hover { transform: translateY(-2px); box-shadow: var(--shadow-glow); }
 
-        .flash-messages { background: rgba(230, 57, 70, 0.15); border: 1px solid var(--primary); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 20px; font-size: 0.85rem; color: var(--primary-hover); }
+        .flash-messages { background: rgba(230, 57, 70, 0.15); border: 1px solid var(--primary); padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 20px; font-size: var(--text-sm); color: var(--primary-hover); }
         .flash-messages:empty { display: none; }
 
-        .switch-auth { margin-top: 28px; text-align: center; color: var(--text-secondary); font-size: 0.85rem; }
+        .switch-auth { margin-top: 28px; text-align: center; color: var(--text-secondary); font-size: var(--text-sm); }
         .switch-auth a { color: var(--primary-hover); text-decoration: none; font-weight: 600; }
         .switch-auth a:hover { text-decoration: underline; }
 
@@ -57,7 +57,7 @@
         <form method="POST" action="{% block action %}{% endblock %}">
             <div class="form-group">
                 <label for="username">Username</label>
-                <input type="text" id="username" name="username" placeholder="{% block user_placeholder %}{% endblock %}" autocomplete="username" required>
+                <input type="text" id="username" name="username" placeholder="{% block user_placeholder %}{% endblock %}" autocomplete="username" value="{{ request.form.get('username', '') }}" required>
             </div>
             <div class="form-group">
                 <label for="password">Password</label>

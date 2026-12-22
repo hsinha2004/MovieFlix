@@ -1,44 +1,28 @@
 {% extends 'base.html' %}
+{% from '_movie_card.html' import card_styles, movie_card %}
 {% block title %}Search Results for "{{ keyword }}"{% endblock %}
 {% block head %}
     <style>
-        .main-content { margin-top: 80px; padding: var(--spacing-lg) var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
+        .main-content { padding: var(--spacing-lg); max-width: 1440px; margin-left: auto; margin-right: auto; }
 
-        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: 0.9rem; transition: var(--transition-fast); }
+        .back-btn { display: inline-flex; align-items: center; padding: 10px 20px; background: var(--surface-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; margin-bottom: var(--spacing-lg); font-weight: 500; font-size: var(--text-sm); transition: var(--transition-fast); }
         .back-btn:hover { background: var(--surface); transform: translateY(-2px); box-shadow: var(--shadow-sm); border-color: var(--text-muted); }
         .back-btn svg { margin-right: 8px; }
 
-        .section-title { font-size: 1.75rem; margin: 0 0 var(--spacing-lg) 0; color: var(--text-primary); font-weight: 700; position: relative; padding-bottom: 8px; }
+        .section-title { font-size: var(--text-xl); margin: 0 0 var(--spacing-lg) 0; color: var(--text-primary); font-weight: 700; position: relative; padding-bottom: 8px; }
         .section-title::after { content: ''; position: absolute; bottom: 0; left: 0; width: 60px; height: 3px; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; }
 
         .movie-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--spacing-lg); padding: var(--spacing-sm) 0; }
 
-        .movie-card { position: relative; border-radius: var(--radius-md); overflow: hidden; aspect-ratio: 2/3; background: var(--surface); cursor: pointer; transition: transform var(--transition-smooth), box-shadow var(--transition-smooth); }
-        .movie-card:hover { transform: translateY(-8px) scale(1.04); box-shadow: var(--shadow-lg), 0 0 40px rgba(0,0,0,0.4); z-index: 10; }
-        .movie-card img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.4s ease; }
-        .movie-card img.loaded { opacity: 1; }
-        .movie-card:hover img { transform: scale(1.06); transition: transform 0.6s var(--ease-out); }
-
-        .movie-info { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 55%, transparent 100%); padding: var(--spacing-md) var(--spacing-sm) var(--spacing-sm); transform: translateY(55%); opacity: 0; transition: transform var(--transition-smooth), opacity 0.3s ease; z-index: 2; }
-        .movie-card:hover .movie-info, .movie-card:focus-within .movie-info { transform: translateY(0); opacity: 1; }
-        .movie-info h3 { margin: 0 0 3px 0; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-        .movie-info p { margin: 0; font-size: 0.85rem; color: var(--text-secondary); }
-        .more-info-btn { background: var(--primary-strong); color: var(--text-primary); border: none; padding: 6px 14px; border-radius: var(--radius-sm); cursor: pointer; text-decoration: none; font-size: 0.8rem; font-weight: 600; transition: var(--transition-fast); display: inline-block; margin-top: 10px; }
-        .more-info-btn:hover { background: var(--primary-deep); box-shadow: var(--shadow-glow); }
-
-        .placeholder { position: absolute; width: 100%; height: 100%; background: var(--surface); display: flex; align-items: center; justify-content: center; z-index: 1; }
-        .spinner { width: 24px; height: 24px; border: 2px solid var(--primary); border-radius: 50%; border-top-color: transparent; animation: spin 0.8s linear infinite; }
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-
-        .empty-state { text-align: center; padding: var(--spacing-xl); color: var(--text-muted); font-size: 1.1rem; }
+{{ card_styles() }}
+        .empty-state { text-align: center; padding: var(--spacing-xl); color: var(--text-muted); font-size: var(--text-base); }
 
         @media (max-width: 768px) {
-            .movie-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--spacing-md); }
-            .movie-info { transform: translateY(0); opacity: 1; padding: 8px; }
-            .movie-card:hover { transform: none; }
+            .main-content { padding: var(--spacing-md) var(--spacing-sm); }
+            .movie-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--spacing-md); }
         }
         @media (prefers-reduced-motion: reduce) {
-            .movie-card:hover, .movie-card:hover img, .back-btn:hover { transform: none; }
+            .back-btn:hover { transform: none; }
         }
     </style>
 {% endblock %}
@@ -56,50 +40,11 @@
         {% if movies %}
             <div class="movie-grid">
                 {% for movie in movies %}
-                <div class="movie-card">
-                    <div class="placeholder"><div class="spinner"></div></div>
-                    <img data-src="{{ movie.poster }}" alt="{{ movie.title }} Poster" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
-                    <div class="movie-info">
-                        <h3>{{ movie.title }}</h3>
-                        <p>{{ movie.year }} • ⭐ {{ movie.rating }}</p>
-                        <a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" class="more-info-btn">More Info</a>
-                    </div>
-                </div>
+                {{ movie_card(movie) }}
                 {% endfor %}
             </div>
         {% else %}
             <div class="empty-state">No movies found matching your search. Try different keywords.</div>
         {% endif %}
     </div>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const observer = new IntersectionObserver(function(entries, obs) {
-                entries.forEach(function(entry) {
-                    if (entry.isIntersecting) {
-                        const img = entry.target;
-                        const src = img.getAttribute('data-src');
-                        if (src) {
-                            const temp = new Image();
-                            temp.onload = function() {
-                                img.src = src;
-                                img.classList.add('loaded');
-                                const ph = img.closest('.movie-card').querySelector('.placeholder');
-                                if (ph) ph.style.display = 'none';
-                            };
-                            temp.onerror = function() {
-                                img.src = 'https://via.placeholder.com/300x450?text=No+Poster';
-                                img.classList.add('loaded');
-                                const ph = img.closest('.movie-card').querySelector('.placeholder');
-                                if (ph) ph.style.display = 'none';
-                            };
-                            temp.src = src;
-                            obs.unobserve(img);
-                        }
-                    }
-                });
-            }, { rootMargin: '300px 0px', threshold: 0.01 });
-            document.querySelectorAll('.movie-card img[data-src]').forEach(img => observer.observe(img));
-        });
-    </script>
 {% endblock %}

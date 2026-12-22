@@ -274,6 +274,8 @@ def format_movie(movie):
             genre_str = movie.get('Genre', '')
             if genre_str and isinstance(genre_str, str):
                 genres = [g.strip() for g in genre_str.split(',') if g.strip()]
+        elif 'genre_ids' in movie:  # TMDB lists send ids, not names
+            genres = [name for name, gid in GENRE_IDS.items() if gid in movie['genre_ids']]
 
         if poster_path != 'N/A' and not poster_path.startswith(('http://', 'https://')):
             if poster_path.startswith('/'):
@@ -285,12 +287,12 @@ def format_movie(movie):
         rating_val = 'N/A'
         if 'imdbRating' in movie and movie['imdbRating'] != 'N/A':
             try:
-                rating_val = str(float(movie['imdbRating']))
+                rating_val = f"{float(movie['imdbRating']):.1f}"
             except (ValueError, TypeError):
                 pass
         elif 'vote_average' in movie and movie['vote_average']:
             try:
-                rating_val = str(float(movie['vote_average']))
+                rating_val = f"{float(movie['vote_average']):.1f}"
             except (ValueError, TypeError):
                 pass
 
@@ -318,7 +320,7 @@ def format_movie(movie):
             if details and formatted['rating'] == 'N/A':
                 if 'imdbRating' in details and details['imdbRating'] != 'N/A':
                     try:
-                        formatted['rating'] = str(float(details['imdbRating']))
+                        formatted['rating'] = f"{float(details['imdbRating']):.1f}"
                     except (ValueError, TypeError):
                         pass
 
@@ -358,6 +360,18 @@ def update_q(user_id, imdb_id, reward):
             existing = np.zeros(VECTOR_LEN)
         conn.execute("INSERT OR REPLACE INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
                      (user_id, imdb_id, json.dumps((existing + delta).tolist())))
+
+def set_reaction(user_id, imdb_id, action):
+    """Save 'like' or 'dislike', or 'undo' to remove it. Replaces earlier reactions, so repeats never count twice."""
+    with sqlite3.connect(DB_PATH) as conn:
+        old = conn.execute("SELECT action FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id)).fetchall()
+        conn.execute("DELETE FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id))
+        if action != 'undo':
+            conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)", (user_id, imdb_id, action))
+    reward = {'like': 1, 'dislike': -1, 'undo': 0}[action] - sum(1 if a == 'like' else -1 for (a,) in old)
+    if reward:
+        update_q(user_id, imdb_id, reward)
+    recommendations_cache.pop(user_id, None)
 
 def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
     exclude_imdb_ids = set(exclude_imdb_ids or ())
@@ -634,6 +648,16 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+@app.template_filter('runtime')
+def format_runtime(minutes):
+    hours, mins = divmod(int(minutes), 60)
+    return ' '.join(part for part in (f"{hours} h" if hours else '', f"{mins} min" if mins else '') if part)
+
+@app.errorhandler(404)
+def page_not_found(e):
+    return render_template('error.html', title="We couldn't find that page",
+                           message="The address may be wrong or the page may have moved."), 404
+
 @app.route('/landing')
 def landing():
     if 'user_id' in session:
@@ -698,7 +722,8 @@ def home():
     response.headers['Expires'] = '0'
     return response
 
-def get_swipe_movie(exclusion_list):
+def get_swipe_movies(exclusion_list, count=5):
+    """Up to `count` movies to judge next. Several at once, so quick swipes always have a card waiting."""
     genre_pref = _get_genre_preference()
     candidates = []
     
@@ -713,123 +738,59 @@ def get_swipe_movie(exclusion_list):
     if not candidates:
         candidates = fetch_popular_movies(limit=20, exclude_imdb_ids=exclusion_list)
         
-    if candidates:
-        return random.choice(candidates)
-    return None
+    return random.sample(candidates, min(count, len(candidates)))
 
 @app.route('/swipe', methods=['GET', 'POST'])
 @login_required
 def swipe():
-    recommendations_cache.pop(session['user_id'], None)
+    user_id = session['user_id']
+    try:
+        if request.method == 'POST':
+            imdb_id = request.form.get('imdb_id')
+            action = request.form.get('action')
+            if not imdb_id or action not in ('like', 'dislike'):
+                return jsonify({'success': False, 'error': 'Missing or invalid parameters'}), 400
+            set_reaction(user_id, imdb_id, action)
+
+        with sqlite3.connect(DB_PATH) as conn:
+            seen = {row[0] for row in conn.execute("SELECT imdb_id FROM preferences WHERE user_id = ?", (user_id,))}
+        # 'shown' = cards the browser already holds, some not judged yet
+        movies = get_swipe_movies(seen | set(request.form.get('shown', '').split(',')))
+    except sqlite3.Error as e:
+        logger.error(f"Database error in swipe: {e}")
+        if request.method == 'POST':
+            return jsonify({'success': False, 'error': 'Database error'}), 500
+        return render_template('error.html', title="We couldn't load Discover",
+                               message="Try again in a few minutes."), 500
 
     if request.method == 'POST':
-        if 'imdb_id' not in request.form or 'action' not in request.form:
-            logger.error("Missing required form data in swipe POST")
-            return "Error: Missing form data", 400
-
-        imdb_id = request.form['imdb_id']
-        action = request.form['action']
-        logger.debug(f"Received swipe: {imdb_id} - {action}")
-
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                user_id = session.get('user_id', 1)
-                conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)",
-                             (user_id, imdb_id, action))
-                conn.commit()
-                logger.debug(f"Successfully saved swipe: {action} on {imdb_id}")
-
-            update_q(user_id, imdb_id, 1 if action == 'like' else -1)
-
-            recently_shown = session.get('recently_shown', [])
-            if imdb_id in recently_shown:
-                recently_shown.remove(imdb_id)
-            recently_shown.append(imdb_id)
-            if len(recently_shown) > 20:
-                recently_shown = recently_shown[-20:]
-            session['recently_shown'] = recently_shown
-
-        except sqlite3.Error as e:
-            logger.error(f"Database error: {e}")
-            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return jsonify({'success': False, 'error': 'Database error'}), 500
-            return "Database error", 500
-
-        # If it's an AJAX request, fetch the next movie and return it as JSON
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            try:
-                with sqlite3.connect(DB_PATH) as conn:
-                    user_id = session.get('user_id', 1)
-                    seen_imdb_ids = [row[0] for row in conn.execute("SELECT imdb_id FROM preferences WHERE user_id = ?", (user_id,))]
-
-                recently_shown = session.get('recently_shown', [])
-                exclusion_list = set(seen_imdb_ids + recently_shown)
-
-                next_movie = get_swipe_movie(exclusion_list)
-                if next_movie:
-                    return jsonify({'success': True, 'movie': next_movie})
-                return jsonify({'success': False, 'error': 'No more movies found'}), 404
-            except Exception as e:
-                logger.error(f"Error finding next movie: {e}")
-                return jsonify({'success': False, 'error': str(e)}), 500
-
-        return redirect(url_for('swipe'))
-
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            user_id = session.get('user_id', 1)
-            seen_imdb_ids = [row[0] for row in conn.execute("SELECT imdb_id FROM preferences WHERE user_id = ?", (user_id,))]
-
-        recently_shown = session.get('recently_shown', [])
-        exclusion_list = set(seen_imdb_ids + recently_shown)
-        logger.debug(f"Finding a movie the user hasn't seen yet (excluded {len(exclusion_list)} movies)")
-
-        movie = get_swipe_movie(exclusion_list)
-        if movie:
-            logger.debug(f"Presenting movie for swiping: {movie.get('title')}")
-            return render_template('swipe.html', movie=movie)
-
-        logger.warning("No movies found after retries")
-        return render_template('swipe.html', movie=None)
-    except Exception as e:
-        logger.error(f"Error in swipe route: {str(e)}")
-        return render_template('error.html', message="Couldn't load the next movie. Please try again.")
+        return jsonify({'success': True, 'movies': movies})
+    return render_template('swipe.html', movies=movies)
 
 @app.route('/feedback', methods=['POST'])
 @login_required
 def feedback():
-    user_id = session['user_id']
-    recommendations_cache.pop(user_id, None)
     imdb_id = request.form.get('imdb_id')
     action = request.form.get('action')
-
-    if not imdb_id or not action:
-        return jsonify({'success': False, 'error': 'Missing parameters'}), 400
-
-    normalized_action = action
-    if action == 'up':
-        normalized_action = 'like'
-    elif action == 'down':
-        normalized_action = 'dislike'
+    if not imdb_id or action not in ('like', 'dislike', 'undo'):
+        return jsonify({'success': False, 'error': 'Missing or invalid parameters'}), 400
 
     try:
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)",
-                         (user_id, imdb_id, normalized_action))
-            conn.commit()
-            logger.debug(f"Successfully saved feedback: {normalized_action} on {imdb_id}")
-
-        update_q(user_id, imdb_id, 1 if normalized_action == 'like' else -1)
-
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({'success': True, 'refresh': True})
-        return redirect(url_for('home'))
-
+        set_reaction(session['user_id'], imdb_id, action)
     except sqlite3.Error as e:
         logger.error(f"Database error in feedback: {e}")
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({'success': False, 'error': str(e)}), 500
-        return "Database error", 500
+        return jsonify({'success': False, 'error': 'Database error'}), 500
+
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify({'success': True})
+    return redirect(url_for('home'))
+
+def get_user_rating(user_id, imdb_id):
+    """The user's latest 1-5 rating for a movie, or None."""
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT rating FROM ratings WHERE user_id = ? AND imdb_id = ? ORDER BY id DESC LIMIT 1",
+                           (user_id, imdb_id)).fetchone()
+    return row[0] if row else None
 
 @app.route('/rate', methods=['POST'])
 @login_required
@@ -839,29 +800,30 @@ def rate_movie():
     rating = request.form.get('rating')
 
     if not imdb_id or not rating:
-        flash("Error: Missing rating or movie ID.", "error")
-        return redirect(url_for('home'))
+        flash("Choose a rating first.", "error")
+        return redirect(url_for('movie_details', imdb_id=imdb_id) if imdb_id else url_for('home'))
     back = url_for('movie_details', imdb_id=imdb_id)
 
     try:
         rating = int(rating)
         if rating < 1 or rating > 5:
-            flash("Error: Rating must be between 1 and 5.", "error")
+            flash("Choose a rating from 1 to 5 stars.", "error")
             return redirect(back)
 
+        previous = get_user_rating(user_id, imdb_id) or 3  # 3 stars is neutral
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("INSERT INTO ratings (user_id, imdb_id, rating) VALUES (?, ?, ?)",
                          (user_id, imdb_id, rating))
             conn.commit()
 
-        update_q(user_id, imdb_id, (rating - 3) / 2)
+        update_q(user_id, imdb_id, (rating - previous) / 2)  # a changed rating replaces the old one
         recommendations_cache.pop(user_id, None)
 
-        flash("Thank you for rating the movie!", "success")
+        flash("Rating saved.", "success")
         return redirect(back)
     except (ValueError, sqlite3.Error) as e:
         logger.error(f"Error saving rating: {e}")
-        flash("Error: Unable to save your rating. Please try again.", "error")
+        flash("We couldn't save your rating. Try again.", "error")
         return redirect(back)
 
 def get_recommendation_explanation(imdb_id):
@@ -927,7 +889,7 @@ def search():
         return render_template('search_results.html', keyword=keyword, movies=formatted_movies)
     except Exception as e:
         logger.error(f"Error in search route: {e}")
-        return render_template('error.html', message="An error occurred while searching. Please try again.")
+        return render_template('error.html', title="We couldn't run that search", message="Try again in a few minutes."), 500
 
 @app.route('/movie/<imdb_id>')
 @login_required
@@ -935,7 +897,8 @@ def movie_details(imdb_id):
     try:
         details = get_movie_details(imdb_id)
         if not details:
-            return render_template('error.html', message="Movie not found.")
+            return render_template('error.html', title="We couldn't find that movie",
+                                   message="The link may be wrong, or our movie source may be busy. Try searching for the title."), 404
 
         explanation = get_recommendation_explanation(imdb_id)
         poster_base_url = "https://image.tmdb.org/t/p/w342"
@@ -958,12 +921,13 @@ def movie_details(imdb_id):
         return render_template('movie_details.html',
                                movie=details,
                                imdb_id=imdb_id,
+                               my_rating=get_user_rating(session['user_id'], imdb_id),
                                explanation=explanation,
                                poster_base_url=poster_base_url,
                                streaming=streaming_data)
     except Exception as e:
         logger.error(f"Error in movie_details route: {e}")
-        return render_template('error.html', message="An error occurred while loading movie details. Please try again.")
+        return render_template('error.html', title="We couldn't load that movie", message="Try again in a few minutes."), 500
 
 init_db()
 

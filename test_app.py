@@ -40,6 +40,50 @@ with m.sqlite3.connect(m.DB_PATH) as conn:
 r = client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '5'}, headers={'Referer': 'https://evil.example'})
 assert r.headers['Location'].endswith('/movie/tmdb_2'), r.headers['Location']
 
+# Repeats never count twice, switching replaces, undo removes
+def horror(user_id):
+    return sum(q[m.GENRES.index('Horror')] for q in m.load_user_q_values(user_id))
+def react(action, path='/feedback', movie='tmdb_2'):
+    return client.post(path, data={'imdb_id': movie, 'action': action}, headers={'X-Requested-With': 'XMLHttpRequest'})
+with client.session_transaction() as s:
+    s['user_id'] = 8
+for action, expected in [('like', 1), ('like', 1), ('dislike', -1), ('undo', 0), ('undo', 0)]:
+    assert react(action).json == {'success': True}
+    assert horror(8) == expected, (action, horror(8))
+assert react('junk').status_code == 400 and react('undo', '/swipe').status_code == 400
+
+# Discover saves the swipe and never sends back a card the browser already holds
+m._fetch_section = lambda path, params, limit, exclude_ids: []
+m.fetch_popular_movies = lambda limit=10, exclude_imdb_ids=None: [
+    {'imdb_id': i} for i in ('tmdb_2', 'tmdb_3', 'tmdb_4') if i not in exclude_imdb_ids]
+r = client.post('/swipe', data={'imdb_id': 'tmdb_2', 'action': 'like', 'shown': 'tmdb_2,tmdb_3'})
+assert r.json == {'success': True, 'movies': [{'imdb_id': 'tmdb_4'}]} and horror(8) == 1, r.json
+
+# A changed rating replaces the old one, and the movie page remembers it
+m.movie_cache['tmdb_2'] = {'Title': 'Test', 'Runtime': 136, 'imdbRating': 8.268, 'Language': 'en'}
+m.get_streaming_providers = lambda *a, **k: []
+with client.session_transaction() as s:
+    s['user_id'] = 9
+client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '5'})
+client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '4'})
+assert horror(9) == 0.5, horror(9)
+page = client.get('/movie/tmdb_2').text
+assert 'value="4" selected' in page and '2 h 16 min' in page and '8.3' in page and '8.268' not in page
+assert [m.format_runtime(x) for x in (45, 60, 136)] == ['45 min', '1 h', '2 h 16 min']
+
+# List results carry genre ids, not names
+fmt = m.format_movie({'imdb_id': 'tmdb_5', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878, 28], 'vote_average': 7.583})
+assert fmt['genres'] == ['Action', 'Sci-Fi'] and fmt['rating'] == '7.6', fmt
+
+# Unknown pages and movies are real 404s, for visitors too
+m.get_movie_details = lambda imdb_id: {}
+assert client.get('/movie/tmdb_0').status_code == 404
+r = m.app.test_client().get('/nope')
+assert r.status_code == 404 and 'Sign in' in r.text and 'Log out' not in r.text
+
+# A failed login keeps the username
+assert 'value="harsh"' in m.app.test_client().post('/login', data={'username': 'harsh', 'password': 'wrong'}).text
+
 # Personal pages are not marked publicly cacheable
 with m.app.test_request_context('/'):
     m.app.preprocess_request()

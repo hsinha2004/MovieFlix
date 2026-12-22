@@ -1,43 +1,40 @@
 {% extends 'base.html' %}
-{% block title %}Unlimited Movies, Personalized{% endblock %}
+{% block title %}Find Your Next Movie{% endblock %}
 {% block head %}
-    <meta name="description" content="Discover personalized movie recommendations powered by AI. Train your taste, find your next favorite film.">
+    <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests what to watch next.">
     <style>
-        body { min-height: 100dvh; display: flex; flex-direction: column; }
-        main { flex: 1; display: flex; flex-direction: column; }
+        main { display: flex; flex-direction: column; }
 
         /* Background poster collage */
         .bg-layer { position: fixed; inset: 0; z-index: 0; background: url('/static/landing_bg.webp') no-repeat center center/cover; filter: brightness(0.35) saturate(0.6); }
         .bg-gradient { position: fixed; inset: 0; z-index: 1; background: linear-gradient(to top, var(--background) 0%, rgba(11,11,20,0.6) 40%, rgba(11,11,20,0.3) 70%, var(--background) 100%); }
 
         .auth-header { position: relative; z-index: 10; padding: 20px 50px; display: flex; justify-content: space-between; align-items: center; }
-        .auth-header .logo { font-size: 1.8rem; }
-        .btn-signin { padding: 8px 20px; background: var(--primary-strong); color: var(--text-primary); border-radius: var(--radius-sm); text-decoration: none; font-weight: 600; font-size: 0.9rem; transition: var(--transition-fast); }
+        .auth-header .logo { font-size: var(--text-xl); }
+        .btn-signin { padding: 8px 20px; background: var(--primary-strong); color: var(--text-primary); border-radius: var(--radius-sm); text-decoration: none; font-weight: 600; font-size: var(--text-sm); transition: var(--transition-fast); }
         .btn-signin:hover { background: var(--primary-deep); transform: translateY(-1px); box-shadow: var(--shadow-glow); }
 
         .hero { position: relative; z-index: 10; flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 32px 20px; animation: fadeIn 1s ease; }
-        .hero h1 { font-size: 3.5rem; font-weight: 700; max-width: 800px; margin-bottom: 1rem; line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
-        .hero h1 span { background: linear-gradient(135deg, var(--primary), var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-        .hero p { font-size: 1.25rem; margin: 0 0 2.5rem; color: var(--text-secondary); max-width: 500px; }
-        .hero-btn { display: inline-flex; align-items: center; gap: 8px; padding: 16px 36px; font-size: 1.15rem; font-weight: 700; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); border-radius: var(--radius-xl); text-decoration: none; transition: var(--transition-fast); letter-spacing: 0.02em; }
+        .hero h1 { font-size: var(--text-2xl); font-weight: 700; max-width: 800px; margin-bottom: 1rem; line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
+        .hero p { font-size: var(--text-lg); margin: 0 0 2.5rem; color: var(--text-secondary); max-width: 500px; }
+        .hero-btn { display: inline-flex; align-items: center; gap: 8px; padding: 16px 36px; font-size: var(--text-base); font-weight: 700; background: linear-gradient(135deg, var(--primary-strong), var(--primary-deep)); color: var(--text-primary); border-radius: var(--radius-xl); text-decoration: none; transition: var(--transition-fast); letter-spacing: 0.02em; }
         .hero-btn:hover { transform: translateY(-3px) scale(1.03); box-shadow: var(--shadow-glow), 0 12px 40px rgba(230, 57, 70, 0.3); }
         .hero-btn svg { transition: transform var(--transition-fast); }
         .hero-btn:hover svg { transform: translateX(4px); }
 
         .features { position: relative; z-index: 10; display: flex; justify-content: center; gap: 48px; padding: 40px 20px 60px; flex-wrap: wrap; list-style: none; margin: 0; }
         .feature { text-align: center; max-width: 200px; }
-        .feature-icon { font-size: 2rem; margin-bottom: 8px; }
-        .feature h2 { font-size: 0.95rem; font-weight: 700; margin-bottom: 4px; }
-        .feature p { font-size: 0.85rem; color: var(--text-muted); margin: 0; }
+        .feature-icon { font-size: var(--text-xl); margin-bottom: 8px; }
+        .feature h2 { font-size: var(--text-sm); font-weight: 700; margin-bottom: 4px; }
+        .feature p { font-size: var(--text-sm); color: var(--text-muted); margin: 0; }
 
         @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 
         @media (max-width: 768px) {
             .auth-header { padding: 16px 20px; }
-            .auth-header .logo { font-size: 1.4rem; }
-            .hero h1 { font-size: 2.2rem; }
-            .hero p { font-size: 1rem; }
-            .hero-btn { padding: 14px 28px; font-size: 1rem; }
+            .auth-header .logo { font-size: var(--text-lg); }
+            .hero p { font-size: var(--text-base); }
+            .hero-btn { padding: 14px 28px; font-size: var(--text-base); }
             .features { gap: 24px; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -56,8 +53,8 @@
 {% endblock %}
 {% block content %}
     <section class="hero">
-        <h1>Unlimited movies, <span>personalized</span> just for you.</h1>
-        <p>Train our AI to learn your taste. Get smarter recommendations with every swipe.</p>
+        <h1>Find your next movie by saying yes or no.</h1>
+        <p>Like or pass on a few movies, and MovieFlix works out what you enjoy.</p>
         <a href="{{ url_for('register') }}" class="hero-btn">
             Get Started
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
@@ -67,18 +64,18 @@
     <ul class="features">
         <li class="feature">
             <div class="feature-icon" aria-hidden="true">🧠</div>
-            <h2>AI-Powered</h2>
-            <p>Q-Learning adapts to your unique taste</p>
+            <h2>Learns your taste</h2>
+            <p>Every like changes what we suggest</p>
         </li>
         <li class="feature">
             <div class="feature-icon" aria-hidden="true">🎬</div>
-            <h2>Swipe to Train</h2>
-            <p>Like or pass — your AI gets smarter</p>
+            <h2>Quick to use</h2>
+            <p>Swipe, click or use the arrow keys</p>
         </li>
         <li class="feature">
             <div class="feature-icon" aria-hidden="true">👤</div>
-            <h2>Per-User Profiles</h2>
-            <p>Separate recommendations for everyone</p>
+            <h2>Just for you</h2>
+            <p>Your likes only affect your own suggestions</p>
         </li>
     </ul>
 {% endblock %}
