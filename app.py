@@ -13,7 +13,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 http_session = requests.Session()
-retries = Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504])
+retries = Retry(total=1, status_forcelist=[500, 502, 503, 504])
 http_session.mount('https://', HTTPAdapter(max_retries=retries))
 http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
 
@@ -40,6 +40,10 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 @app.after_request
 def add_cache_headers(response):
     response.headers['Strict-Transport-Security'] = 'max-age=31536000'  # never fall back to plain HTTP
+    response.headers['X-Frame-Options'] = 'DENY'  # no site may show ours in a frame and trick clicks
+    response.headers['Content-Security-Policy'] = "frame-ancestors 'none'"
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'same-origin'
     if response.status_code >= 400:
         return response
     if request.path.startswith('/static/'):
@@ -86,6 +90,24 @@ MIN_RATING = 6.0
 
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
+TMDB_PAUSE_SECONDS = 30
+tmdb_down_until = 0
+
+def tmdb_get(path, **params):
+    """JSON from TMDB, or None. When TMDB stops answering, later calls fail at once for 30 s instead of each hanging the page."""
+    global tmdb_down_until
+    if not TMDB_API_KEY or time.time() < tmdb_down_until:
+        return None
+    try:
+        resp = http_session.get(f"{TMDB_BASE_URL}{path}", params={'api_key': TMDB_API_KEY, **params}, timeout=(3, 5))
+        if resp.status_code == 200:
+            return resp.json()
+        logger.error(f"TMDB {path} returned {resp.status_code}")
+    except requests.RequestException as e:
+        tmdb_down_until = time.time() + TMDB_PAUSE_SECONDS
+        logger.error(f"TMDB is not answering: {e}")
+    return None
+
 TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/w342"
 
 movie_vectors = {}
@@ -103,10 +125,11 @@ def get_movie_vector(movie):
         return movie_vectors[imdb_id]
 
     # Fetch full movie details if we only have the ID
-    if imdb_id and ('genres' not in movie and 'Genre' not in movie):
+    if imdb_id and not {'genres', 'Genre', 'genre_ids'} & movie.keys():
         full_movie = get_movie_details(imdb_id)
-        if full_movie:
-            movie.update(full_movie)
+        if not full_movie:
+            return np.zeros(VECTOR_LEN)  # not remembered: TMDB may answer next time
+        movie.update(full_movie)
 
     if not movie:
         return np.zeros(len(GENRES) + 3)
@@ -122,10 +145,8 @@ def get_movie_vector(movie):
         genre_str = movie.get('Genre', '')
         if genre_str and isinstance(genre_str, str):
             genres = [g.strip() for g in genre_str.split(',') if g.strip()]
-
-    # Optimization: Do not call TMDB API during vector precomputation to prevent 60s load time
-    if not genres:
-        genres = []
+    elif 'genre_ids' in movie:  # TMDB lists send ids, not names
+        genres = [name for name, gid in GENRE_IDS.items() if gid in movie['genre_ids']]
 
     genre_vector = get_movie_vector_from_genres(tuple(genres)) if genres else np.zeros(len(GENRES))
 
@@ -180,20 +201,13 @@ def get_movie_details(imdb_id):
         if imdb_id.startswith('tmdb_'):
             movie_id = imdb_id.replace('tmdb_', '')
         else:
-            params = {
-                'api_key': TMDB_API_KEY,
-                'external_source': 'imdb_id'
-            }
-            response = http_session.get(f"{TMDB_BASE_URL}/find/{imdb_id}", params=params, timeout=5)
-            if response.status_code == 200:
-                data = response.json()
-                if data.get('movie_results'):
-                    movie_id = data['movie_results'][0]['id']
+            found = tmdb_get(f"/find/{imdb_id}", external_source='imdb_id')
+            if found and found.get('movie_results'):
+                movie_id = found['movie_results'][0]['id']
 
         if movie_id:
-            details_response = http_session.get(f"{TMDB_BASE_URL}/movie/{movie_id}", params={'api_key': TMDB_API_KEY}, timeout=5)
-            if details_response.status_code == 200:
-                details = details_response.json()
+            details = tmdb_get(f"/movie/{movie_id}")
+            if details:
                 # Safe extraction of potentially null fields
                 release_date = details.get('release_date') or ''
                 year = release_date.split('-')[0] if release_date else 'N/A'
@@ -231,35 +245,26 @@ def get_movie_details(imdb_id):
 
 def get_streaming_providers(title, imdb_id=None):
     """Get real streaming providers from TMDB watch/providers API."""
-    if not TMDB_API_KEY:
-        return []
     try:
         tmdb_id = None
         if imdb_id and imdb_id.startswith('tmdb_'):
             tmdb_id = imdb_id.replace('tmdb_', '')
         
         if not tmdb_id and imdb_id:
-            resp = http_session.get(f"{TMDB_BASE_URL}/find/{imdb_id}",
-                params={'api_key': TMDB_API_KEY, 'external_source': 'imdb_id'}, timeout=3)
-            if resp.status_code == 200:
-                results = resp.json().get('movie_results', [])
-                if results:
-                    tmdb_id = results[0]['id']
+            results = (tmdb_get(f"/find/{imdb_id}", external_source='imdb_id') or {}).get('movie_results')
+            if results:
+                tmdb_id = results[0]['id']
         
         if not tmdb_id:
             # Search by title as fallback
-            resp = http_session.get(f"{TMDB_BASE_URL}/search/movie",
-                params={'api_key': TMDB_API_KEY, 'query': title}, timeout=3)
-            if resp.status_code == 200:
-                results = resp.json().get('results', [])
-                if results:
-                    tmdb_id = results[0]['id']
+            results = (tmdb_get("/search/movie", query=title) or {}).get('results')
+            if results:
+                tmdb_id = results[0]['id']
         
         if tmdb_id:
-            resp = http_session.get(f"{TMDB_BASE_URL}/movie/{tmdb_id}/watch/providers",
-                params={'api_key': TMDB_API_KEY}, timeout=3)
-            if resp.status_code == 200:
-                data = resp.json().get('results', {})
+            found = tmdb_get(f"/movie/{tmdb_id}/watch/providers")
+            if found:
+                data = found.get('results', {})
                 # Check IN (India) and US regions
                 providers = []
                 for region in ['IN', 'US']:
@@ -360,8 +365,9 @@ def format_movie(movie):
         # Streaming providers are fetched on-demand on the movie details page only
         # to avoid slow API calls during home page rendering
 
-        if imdb_id:
-            formatted_movie_cache[imdb_id] = formatted
+        formatted_movie_cache[imdb_id] = formatted
+        if 'genre_ids' in movie:
+            get_movie_vector(movie)  # remembered, so liking this movie needs no TMDB call
         return formatted
     except Exception as e:
         logger.error(f"Error in format_movie for {imdb_id}: {e}")
@@ -394,6 +400,16 @@ def update_q(user_id, imdb_id, reward):
         conn.execute("INSERT OR REPLACE INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
                      (user_id, imdb_id, json.dumps((existing + delta).tolist())))
 
+MOVIE_ID = re.compile(r'tt[0-9]{7,9}|tmdb_[0-9]{1,9}')
+
+def movie_id_error(imdb_id):
+    """None when a reaction to this movie can be saved, else an error response. Unknown genres would save a like that counts for nothing."""
+    if not MOVIE_ID.fullmatch(imdb_id or ''):
+        return jsonify({'success': False, 'error': 'Invalid movie id'}), 400
+    if imdb_id not in movie_vectors and not get_movie_details(imdb_id):
+        return jsonify({'success': False, 'error': "We can't load that movie right now"}), 503
+    return None
+
 def set_reaction(user_id, imdb_id, action):
     """Save 'like' or 'dislike', or 'undo' to remove it. Replaces earlier reactions, so repeats never count twice."""
     with sqlite3.connect(DB_PATH) as conn:
@@ -410,15 +426,9 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
     exclude_imdb_ids = set(exclude_imdb_ids or ())
     all_movies = []
     try:
-        params = {
-            'api_key': TMDB_API_KEY,
-            'sort_by': 'popularity.desc',
-            'vote_count.gte': 500,
-            'page': random.randint(1, 10)  # Randomize pages to get different popular movies
-        }
-        response = http_session.get(f"{TMDB_BASE_URL}/discover/movie", params=params, timeout=5)
-        if response.status_code == 200:
-            data = response.json()
+        # Randomize pages to get different popular movies
+        data = tmdb_get("/discover/movie", **{'sort_by': 'popularity.desc', 'vote_count.gte': 500, 'page': random.randint(1, 10)})
+        if data:
             tmdb_movies = data.get('results', [])
             for movie in tmdb_movies:
                 imdb_id = movie.get('imdb_id', f"tmdb_{movie['id']}")
@@ -546,9 +556,9 @@ def _fetch_section(path, params, limit, exclude_ids):
     """Fetch a TMDB movie list, skipping excluded ids; adds shown ids to exclude_ids."""
     results = []
     try:
-        resp = http_session.get(f"{TMDB_BASE_URL}{path}", params={'api_key': TMDB_API_KEY, **params}, timeout=5)
-        if resp.status_code == 200:
-            for m in resp.json().get('results', []):
+        found = tmdb_get(path, **params)
+        if found:
+            for m in found.get('results', []):
                 imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
                 if imdb_id in exclude_ids: continue
                 m['imdbID'] = m['imdb_id'] = imdb_id
@@ -557,8 +567,6 @@ def _fetch_section(path, params, limit, exclude_ids):
                     results.append(fmt)
                     exclude_ids.add(imdb_id)
                 if len(results) >= limit: break
-        else:
-            logger.error(f"TMDB {path} returned {resp.status_code}")
     except Exception as e:
         logger.error(f"TMDB {path} failed: {e}")
     return results
@@ -586,14 +594,9 @@ def build_home_sections():
 
         if genre_pref is not None:
             pool = []
-            try:
-                resp = http_session.get(f"{TMDB_BASE_URL}/movie/popular", params={'api_key': TMDB_API_KEY, 'page': 1}, timeout=5)
-                if resp.status_code == 200:
-                    for m in resp.json().get('results', []):
-                        m['imdbID'] = m.get('imdb_id', f"tmdb_{m['id']}")
-                        m['imdb_id'] = m['imdbID']
-                        if m['imdbID'] not in all_shown_ids: pool.append(m)
-            except: pass
+            for m in (tmdb_get("/movie/popular", page=1) or {}).get('results', []):
+                m['imdb_id'] = m['imdbID'] = f"tmdb_{m['id']}"
+                if m['imdb_id'] not in all_shown_ids: pool.append(m)
 
             if pool:
                 scored = _score_candidates(pool, genre_pref, disliked_titles)
@@ -621,7 +624,8 @@ def build_home_sections():
             popular = fetch_popular_movies(20)
             if popular: sections.append({'title': 'Popular movies', 'movies': popular})
 
-        recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
+        if sections and time.time() >= tmdb_down_until:  # never keep an empty or half-built page
+            recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:
         logger.error(f"Error building home sections: {e}")
@@ -840,8 +844,10 @@ def swipe():
         if request.method == 'POST':
             imdb_id = request.form.get('imdb_id')
             action = request.form.get('action')
-            if not imdb_id or action not in ('like', 'dislike'):
+            if action not in ('like', 'dislike'):
                 return jsonify({'success': False, 'error': 'Missing or invalid parameters'}), 400
+            if error := movie_id_error(imdb_id):
+                return error
             set_reaction(user_id, imdb_id, action)
 
         with sqlite3.connect(DB_PATH) as conn:
@@ -864,8 +870,10 @@ def swipe():
 def feedback():
     imdb_id = request.form.get('imdb_id')
     action = request.form.get('action')
-    if not imdb_id or action not in ('like', 'dislike', 'undo'):
+    if action not in ('like', 'dislike', 'undo'):
         return jsonify({'success': False, 'error': 'Missing or invalid parameters'}), 400
+    if error := movie_id_error(imdb_id):
+        return error
 
     try:
         set_reaction(session['user_id'], imdb_id, action)
@@ -891,10 +899,16 @@ def rate_movie():
     imdb_id = request.form.get('imdb_id')
     rating = request.form.get('rating')
 
-    if not imdb_id or not rating:
-        flash("Choose a rating first.", "error")
-        return redirect(url_for('movie_details', imdb_id=imdb_id) if imdb_id else url_for('home'))
+    error = movie_id_error(imdb_id)
+    if error and error[1] == 400:
+        return error
     back = url_for('movie_details', imdb_id=imdb_id)
+    if error:
+        flash("We couldn't save your rating. Try again in a few minutes.", "error")
+        return redirect(back)
+    if not rating:
+        flash("Choose a rating first.", "error")
+        return redirect(back)
 
     try:
         rating = int(rating)
@@ -926,27 +940,15 @@ def search():
         return render_template('search_results.html', keyword='', movies=[])
 
     try:
-        # Always search TMDB first for latest results
+        found = tmdb_get("/search/movie", query=keyword, page=1)
         formatted_movies = []
-        seen_ids = set()
-        
-        if TMDB_API_KEY:
-            try:
-                resp = http_session.get(f"{TMDB_BASE_URL}/search/movie",
-                    params={'api_key': TMDB_API_KEY, 'query': keyword, 'page': 1}, timeout=5)
-                if resp.status_code == 200:
-                    for movie in resp.json().get('results', []):
-                        movie['imdb_id'] = movie.get('imdb_id', f"tmdb_{movie['id']}")
-                        movie['imdbID'] = movie['imdb_id']
-                        movie['title'] = movie.get('title', 'Unknown')
-                        fmt = format_movie(movie)
-                        if fmt and fmt.get('poster') != 'N/A':
-                            formatted_movies.append(fmt)
-                            seen_ids.add(movie['imdb_id'])
-            except Exception as e:
-                logger.error(f"TMDB search error: {e}")
-        
-        return render_template('search_results.html', keyword=keyword, movies=formatted_movies)
+        for movie in (found or {}).get('results', []):
+            movie['imdb_id'] = movie['imdbID'] = f"tmdb_{movie['id']}"
+            fmt = format_movie(movie)
+            if fmt and fmt.get('poster') != 'N/A':
+                formatted_movies.append(fmt)
+
+        return render_template('search_results.html', keyword=keyword, movies=formatted_movies, failed=found is None)
     except Exception as e:
         logger.error(f"Error in search route: {e}")
         return render_template('error.html', title="We couldn't run that search", message="Try again in a few minutes."), 500
@@ -955,7 +957,7 @@ def search():
 @login_required
 def movie_details(imdb_id):
     try:
-        details = get_movie_details(imdb_id)
+        details = get_movie_details(imdb_id) if MOVIE_ID.fullmatch(imdb_id) else None
         if not details:
             return render_template('error.html', title="We couldn't find that movie",
                                    message="The link may be wrong, or our movie source may be busy. Try searching for the title."), 404
@@ -977,4 +979,5 @@ def movie_details(imdb_id):
 init_db()
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # The debugger can run any code, so it is off unless asked for, and only this computer can connect
+    app.run(debug=os.environ.get('FLASK_DEBUG', '').lower() in ('1', 'true'), host='127.0.0.1', port=5000)

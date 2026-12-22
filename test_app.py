@@ -86,6 +86,7 @@ assert m.match_reason(['Horror'], taste) == ''
 movie = {**fmt, 'backdrop': '/b.jpg', 'overview': 'Plot'}
 with client.session_transaction() as s:
     s['user_id'] = 12
+real_home = m.build_home_sections
 m.build_home_sections = lambda: [{'title': 'More picks for you', 'movies': [movie, {**movie, 'title': 'Second'}], 'personal': True}]
 home = client.get('/').text
 assert 'Picked for you' in home and home.count('<h3>') == 1 and '<h3>Second' in home   # the top pick is not repeated in its row
@@ -174,6 +175,55 @@ ranked = [mv['title'] for _, mv in m._score_candidates([
     {'imdb_id': 'tmdb_23', 'title': 'good comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2010-01-01'},
     {'imdb_id': 'tmdb_24', 'title': 'good new comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2025-01-01'}], pref, [])]
 assert ranked == ['good new comedy', 'good comedy', 'bad comedy', 'good drama'], ranked
+
+# List results carry enough to score a movie: no extra TMDB call per movie, and none when it is liked
+def no_details(imdb_id):
+    raise AssertionError('asked TMDB for details')
+m.get_movie_details = no_details
+m.format_movie({'imdb_id': 'tmdb_31', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878], 'vote_average': 8, 'release_date': '2020-01-01'})
+assert m.movie_vectors['tmdb_31'][i('Sci-Fi')] == 1 and m.movie_vectors['tmdb_31'][12] == 0.8
+
+# When TMDB stops answering, only the first call waits; it is tried again after the pause
+calls = []
+def broken(*a, **k):
+    calls.append(1)
+    raise m.requests.ConnectionError('down')
+m.http_session.get = broken
+assert [m.tmdb_get('/x'), m.tmdb_get('/x')] == [None, None] and len(calls) == 1
+with client.session_transaction() as s:
+    s['user_id'] = 13
+assert "can't search right now" in client.get('/search?q=alien').text.replace('&#39;', "'")
+
+# An empty or half-built Home page is never kept; a full one is
+m.build_home_sections = real_home
+m.fetch_popular_movies = lambda *a, **k: []
+m.format_movie = lambda mv: mv
+client.get('/')
+assert 13 not in m.recommendations_cache
+m._fetch_section = lambda *a: [movie]
+client.get('/')
+assert 13 not in m.recommendations_cache
+m.tmdb_down_until = 0
+client.get('/')
+assert 13 in m.recommendations_cache
+
+# Reactions and ratings: made-up ids are refused, unknown movies are not saved as likes that count for nothing
+m.get_movie_details = lambda imdb_id: {}
+def rows():
+    with m.sqlite3.connect(m.DB_PATH) as conn:
+        return [conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = 13").fetchone()[0] for t in ('preferences', 'ratings', 'q_table_users')]
+for bad in ('', 'x', 'tmdb_', 'tmdb_12a', 'tmdb_1\n', 'tmdb_\uff11', 'tt123', '../1', 'tmdb_1234567890'):
+    assert [react('like', p, bad).status_code for p in ('/feedback', '/swipe')] == [400, 400], bad
+    assert client.post('/rate', data={'imdb_id': bad, 'rating': '5'}).status_code == 400, bad
+assert client.get('/movie/x').status_code == 404
+assert react('like', movie='tmdb_404').status_code == 503
+assert client.post('/rate', data={'imdb_id': 'tmdb_404', 'rating': '5'}).status_code == 302 and rows() == [0, 0, 0], rows()
+assert react('like', movie='tmdb_31').status_code == 200 and rows() == [1, 0, 1]
+
+# Every response, errors included, refuses to be framed by another site
+for r in (client.get('/search'), client.get('/nope'), client.post('/logout', headers={'Sec-Fetch-Site': 'cross-site'})):
+    assert r.headers['X-Frame-Options'] == 'DENY' and "frame-ancestors 'none'" in r.headers['Content-Security-Policy'], r.status_code
+    assert r.headers['X-Content-Type-Options'] == 'nosniff' and r.headers['Referrer-Policy'] == 'same-origin'
 
 # Personal pages are not marked publicly cacheable
 with m.app.test_request_context('/'):

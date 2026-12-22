@@ -1,134 +1,88 @@
-# 🎬 MovieFlix — Advanced AI-Powered Movie Discovery & Personalized Recommendation Engine
+# MovieFlix
 
-<p align="center">
-  <img src="./images/movieflix.png" alt="MovieFlix Showcase Banner" width="800">
-</p>
+Like or pass on a few movies, and MovieFlix works out which genres you enjoy and suggests what to watch next.
 
-<p align="center">
-  <a href="https://hsinha2004.pythonanywhere.com" target="_blank">
-    <img src="https://img.shields.io/badge/Live%20Demo-hsinha2004.pythonanywhere.com-e63946?style=for-the-badge&logo=rocket" alt="Live Demo">
-  </a>
-</p>
+**Try it:** [hsinha2004.pythonanywhere.com](https://hsinha2004.pythonanywhere.com). The front page lets you judge this week's trending movies without an account.
 
-> [!NOTE]
-> MovieFlix is a premium, full-stack, production-hardened web application designed to recommend highly personalized movie choices. It achieves custom recommendation profiles through **reinforcement learning (Q-Learning)** and isolates individual user tastes.
+![The MovieFlix home page: a top pick with its film still, and "Your taste" bars for five genres](./images/movieflix.png)
 
----
+By Harsh Sinha and Ankit Kumar.
 
-## 🌟 Key Modernizations & Core Features
+## What it does
 
-*   **👥 Profile-Isolated AI Recommendations:** The AI recommendation engine is fully decoupled. The mathematical **Q-learning vectors** are stored per-user, preventing state collisions and tailoring specific suggestions unique to each individual profile.
-*   **🎨 Unified Modern Design System:** A beautifully crafted, high-contrast visual interface utilizing a consistent palette (`--primary: #e63946`, `--background: #0b0b14`), custom Google fonts (Poppins & Inter), glassmorphism styles, fluid hover scales, and responsive grids across all views.
-*   **🔒 Netflix-Style Auth Flow:** Implements robust secure session handling for Sign-Up, Log-In, and Landing pages with strict routing policies, protection against duplicate registrations, and visual flash alerts.
-*   **⚙️ Bulletproof API Resilience:** Leverages optimized `requests.Session()` pools equipped with smart retry strategies (`Retry(total=3, backoff_factor=1)`) to handle TMDB API rate-limits gracefully.
-*   **⚡ Sub-millisecond Cache Layers:** Fast responses via Python’s memory cache (`@lru_cache`) paired with an indexed database cache (`movie_cache`) to store movie details and query outputs, reducing redundant API trips.
+- **Discover:** judge one movie at a time by swiping, clicking or pressing the arrow keys. Undo takes back the last one.
+- **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
+- **Home:** one top pick with the reason it was picked, then rows for trending movies, your picks, your favourite genres and the highest rated.
+- **Movie pages:** plot, rating, length, where to stream it, and your own star rating.
+- **Search:** any title in the TMDB catalogue.
+- Works on phones and computers, in light and dark mode, and with a keyboard.
 
----
+## How recommendations work
 
-## 🚀 Quick Setup & Installation
+MovieFlix learns preferences from rewards. It is a simple, explainable method, not a neural network.
 
-### 1. Prerequisites
-- Python 3.8+
-- Active internet connection (for TMDB API integration)
+1. Every movie becomes a list of numbers. Twelve of them say which genres it has.
+2. Each reaction is a reward: like is +1, pass is -1, and star ratings run from -1 (one star) to +1 (five stars). The reward times the movie's numbers is saved for that user.
+3. The sum of a user's rewards is their taste: one score per genre.
+4. Popular movies are ranked by how well their genres match that taste, with a small boost for recent and well-rated ones.
+5. In Discover, about one batch in four ignores your taste and shows popular movies instead, so new genres still turn up.
 
-### 2. Set Up Virtual Environment
+Each user's likes affect only their own suggestions. The table that stores the rewards is named `q_table_users`, but the method has no states or future rewards, so it is not Q-learning in the strict sense.
+
+## Run it on your computer
+
+You need Python 3.9 or newer and a free [TMDB API key](https://www.themoviedb.org/settings/api).
+
 ```bash
-# Clone the repository
-git clone <your-repository-url>
+git clone https://github.com/hsinha2004/MovieFlix.git
 cd MovieFlix
-
-# Create virtual environment
 python -m venv .venv
-
-# Activate it (Windows)
-.venv\Scripts\activate
-
-# Activate it (Mac/Linux)
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-```bash
+.venv\Scripts\activate          # Mac or Linux: source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-Copy `.env.example` to `.env` and fill in your keys:
-```bash
 cp .env.example .env
 ```
-Ensure your `.env` contains:
-```env
-FLASK_SECRET_KEY=your_secure_flask_secret_key
-TMDB_API_KEY=your_tmdb_v3_api_key
-```
 
-### 5. Running the Platform
+Fill in `.env`:
+
+| Setting | What it is |
+|---|---|
+| `FLASK_SECRET_KEY` | A long random text that signs login cookies. The app will not start without it. |
+| `TMDB_API_KEY` | Your TMDB key. |
+| `FLASK_DEBUG` | `True` turns on Flask's debugger while you work on the code. Leave it `False` otherwise. |
+
+Then:
+
 ```bash
-python app.py
-```
-Open your browser and navigate to `http://127.0.0.1:5000` to begin.
-
----
-
-## 📁 Repository Structure
-
-```
-├── .env.example         # Template for environment configuration
-├── .gitignore           # Python, virtualenv, and database ignore rules
-├── app.py               # Core Flask application, auth routes, and AI logic
-├── requirements.txt     # Locked production dependencies
-├── wsgi.py              # Entry point for production servers (Gunicorn/Waitress)
-├── test_app.py          # Self-check: python test_app.py
-├── static/              # Images (landing background)
-└── templates/           # Server-side HTML blueprints
-    ├── base.html        # Shared layout: design tokens, header, search
-    ├── _movie_card.html # Poster card shared by home and search
-    ├── landing.html     # Cinematic brand landing page
-    ├── login.html       # Profile login
-    ├── register.html    # Profile registration
-    ├── recommendations.html # Main dashboard
-    ├── swipe.html       # AI discover/swipe training view
-    ├── search_results.html  # Search grid
-    ├── movie_details.html   # Detailed analytics and scenes
-    └── error.html       # User-friendly error boundary page
+python app.py        # http://127.0.0.1:5000
+python test_app.py   # the tests; prints "ok" and needs no internet
 ```
 
----
+## Files
 
-## 🏛️ System Architecture
+```
+app.py               Routes, recommendations, TMDB calls and the database
+wsgi.py              Entry point for a web host
+test_app.py          Tests
+static/app.css       All shared styles, light and dark
+static/app.js        Likes, taste bars, poster rows and the Discover deck
+templates/base.html  Page frame: header, phone tab bar, credits
+templates/_ui.html   Shared pieces: icons, posters, taste bars, deck
+templates/           One file per page
+```
 
-<p align="center">
-  <img src="./images/system-architecture.svg" alt="MovieFlix System Architecture Diagram" width="800">
-</p>
+![Diagram: pages talk to the Flask app, which uses SQLite and the TMDB API](./images/system-architecture.svg)
 
-The system follows a standard, decoupled layered structure:
-1.  **Presentation Layer:** Dynamic glassmorphic front-end (HTML5/CSS3/Vanilla JS) requesting recommendations via AJAX.
-2.  **Service/Logic Layer:** Multi-user authentication guards, TMDB API connection handlers, local database query operations, and reinforcement Q-learning preference scoring.
-3.  **Data Persistence Layer:** SQLite database containing encrypted authentication details, cached movie items, and profile-isolated Q-values.
+## Safety and reliability
 
----
+- Passwords are stored hashed. Five wrong passwords lock a username for 15 minutes.
+- Forms sent from other websites are refused, and other sites cannot show MovieFlix in a frame.
+- Login cookies are sent over HTTPS only. The TMDB key is removed from the logs.
+- If TMDB stops answering, pages say so quickly instead of hanging, and recover by themselves.
 
-## 🤖 The AI Recommendation Pipeline
+## Credits
 
-The engine leverages **Reinforcement Q-Learning**:
-1.  **Movie Vector Space:** Every title is converted into a 15-dimensional numeric array (mapping genres, rating, release era, and familiar creators).
-2.  **State-Action Transitions:** 
-    - A **Swipe Right** or **5-Star Rating** triggers a reward ($R = +1$), shifting the user's vector closer to the movie's coordinates.
-    - A **Swipe Left** or **Poor Rating** triggers a penalty ($R = -1$), shifting the user profile away from that feature set.
-3.  **Exploitation vs. Exploration:** The recommender queries both top genres (exploitation) and popular baseline discovery movies (exploration) to guarantee serendipitous, fresh recommendations without bubble stagnation.
+Movie data and images come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming information comes from [JustWatch](https://www.justwatch.com).
 
----
+## License
 
-## 🔒 Production Security Checklist
-
--   [x] Session cookies signed with `FLASK_SECRET_KEY` (required; the app will not start without it).
--   [x] Cache invalidation automatically synced during taste transitions.
--   [x] Local credentials stored using cryptographic password hashing (`pbkdf2:sha256`).
--   [x] Database query security utilizing parameter binding to block SQL Injection vectors.
-
----
-
-## 🛡️ License
-
-This project is licensed under the MIT License - see the `LICENSE` file for details.
+[MIT](LICENSE)

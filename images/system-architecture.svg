@@ -34,9 +34,9 @@
   
   <rect x="280" y="210" width="240" height="90" fill="#c8e6c9" stroke="#81c784" stroke-width="1" rx="3" ry="3"/>
   <text x="400" y="230" font-family="Arial" font-size="14" text-anchor="middle" font-weight="bold" fill="#333">Recommendation Engine</text>
-  <text x="400" y="250" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">• Q-Learning Algorithm</text>
+  <text x="400" y="250" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">• Preference Learning</text>
   <text x="400" y="270" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">• User Preference Tracking</text>
-  <text x="400" y="290" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">• Vector Similarity Calculations</text>
+  <text x="400" y="290" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">• Genre Matching</text>
   
   <rect x="540" y="210" width="180" height="90" fill="#c8e6c9" stroke="#81c784" stroke-width="1" rx="3" ry="3"/>
   <text x="630" y="230" font-family="Arial" font-size="14" text-anchor="middle" font-weight="bold" fill="#333">User Interaction</text>
@@ -50,7 +50,7 @@
   
   <rect x="100" y="375" width="280" height="60" fill="#ffe0b2" stroke="#ffb74d" stroke-width="1" rx="3" ry="3"/>
   <text x="240" y="395" font-family="Arial" font-size="14" text-anchor="middle" font-weight="bold" fill="#333">SQLite Database</text>
-  <text x="240" y="415" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">User Preferences, Q-Table, Caches</text>
+  <text x="240" y="415" font-family="Arial" font-size="12" text-anchor="middle" fill="#333">Likes, Ratings, Taste Scores, Caches</text>
   
   <rect x="420" y="375" width="280" height="60" fill="#ffe0b2" stroke="#ffb74d" stroke-width="1" rx="3" ry="3"/>
   <text x="560" y="395" font-family="Arial" font-size="14" text-anchor="middle" font-weight="bold" fill="#333">External API</text>

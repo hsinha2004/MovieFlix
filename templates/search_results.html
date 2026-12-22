@@ -25,6 +25,11 @@
         <div class="grid">
             {% for movie in movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}
         </div>
+        {% elif failed %}
+        <div class="search-help">
+            <h2>We can't search right now</h2>
+            <p>Our movie source isn't answering. Try again in a few minutes.</p>
+        </div>
         {% elif keyword %}
         <div class="search-help">
             <h2>No movies match “{{ keyword }}”</h2>
