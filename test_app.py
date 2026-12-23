@@ -163,6 +163,14 @@ assert '/b.jpg' in visitor.get('/login').text
 m.landing_cache.update(movies=[], timestamp=0)
 assert visitor.get('/landing').status_code == 200 and visitor.get('/login').status_code == 200
 
+# Phones can install the site: every page points to the manifest, and each icon it names is served in the size it claims
+r = visitor.get(m.re.search(r'<link rel="manifest" href="([^"]+)"', visitor.get('/landing').text)[1])
+assert r.status_code == 200 and r.json['display'] == 'standalone' and r.json['start_url'] == r.json['scope'] == '/'
+for icon in r.json['icons']:
+    png = visitor.get(icon['src']).data
+    assert png[:8] == b'\x89PNG\r\n\x1a\n' and '%dx%d' % (int.from_bytes(png[16:20], 'big'), int.from_bytes(png[20:24], 'big')) == icon['sizes'], icon
+assert {'192x192', '512x512'} == {icon['sizes'] for icon in r.json['icons']} and any(icon.get('purpose') == 'maskable' for icon in r.json['icons'])
+
 # Unknown pages and movies are real 404s, for visitors too
 m.get_movie_details = lambda imdb_id: {}
 assert client.get('/movie/tmdb_0').status_code == 404

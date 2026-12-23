@@ -17,6 +17,7 @@ By Harsh Sinha and Ankit Kumar.
 - **Movie pages:** plot, rating, length, director, full cast, where to stream it, and your own star rating.
 - **Search:** any title in the TMDB catalogue.
 - Works on phones and computers, in light and dark mode, and with a keyboard.
+- **Install it as an app:** on Android, open the site in Chrome, tap the three-dot menu, then "Install app" or "Add to Home screen". On an iPhone, use Share, then "Add to Home Screen". It needs the internet.
 
 ## How recommendations work
 
@@ -67,6 +68,7 @@ wsgi.py              Entry point for a web host
 test_app.py          Tests
 static/app.css       All shared styles, light and dark
 static/app.js        Likes, taste bars, poster rows and the Discover deck
+static/manifest.json Name, icon and colours of the installed phone app
 templates/base.html  Page frame: header, phone tab bar, credits
 templates/_ui.html   Shared pieces: icons, posters, taste bars, deck
 templates/           One file per page

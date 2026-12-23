@@ -7,6 +7,8 @@
     <title>{% block title %}Home{% endblock %} — MovieFlix</title>
     <meta name="theme-color" content="#12241F">
     <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json', v=asset_version) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='app-192.png') }}">
     <link rel="preconnect" href="https://image.tmdb.org">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
