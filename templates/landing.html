@@ -15,8 +15,10 @@
         .landing:has(.deck.ended) .join { visibility: hidden; }
         .deck-end { display: grid; gap: 14px; justify-items: start; align-content: center; }
         .deck-end[hidden] { display: none; }
-        .deck-end img { aspect-ratio: 16 / 9; }
-        .deck-end h2 { margin-top: 10px; font-size: var(--t-2xl); }
+        .deck-end h2 { font-size: clamp(2.25rem, 4vw, 3.25rem); }
+        .liked { display: flex; gap: 10px; width: 100%; }
+        .liked:empty { display: none; }
+        .liked .poster { flex: 1 1 0; min-width: 0; max-width: 108px; }
         @media (max-width: 899px) {
             .landing .lead { font-size: var(--t-base); }
             .landing .deck { --deck-w: clamp(150px, calc((100dvh - 440px) * 2 / 3), 300px); }
@@ -34,9 +36,10 @@
     </style>
 {% endblock %}
 {% block content %}
-    {% set backdrops = movies|selectattr('backdrop')|map(attribute='backdrop')|list %}
     <div class="landing film">
-        {% if backdrops %}<div class="film-still dim">{{ still(backdrops[0]) }}</div>{% endif %}
+        {% for movie in movies if movie.backdrop %}
+        <div class="film-still still dim{% if loop.first %} on{% endif %}" data-id="{{ movie.imdb_id }}"{% if not loop.first %} hidden{% endif %}>{{ still(movie.backdrop, loading='eager' if loop.first else 'lazy') }}</div>
+        {% endfor %}
         <div class="intro">
             <h1>Find your next movie by saying yes or no</h1>
             <p class="lead">{% if movies %}Try it on this week's trending movies and watch your taste take shape.{% else %}Like or pass on a few movies, and MovieFlix works out what you enjoy.{% endif %}</p>
@@ -45,8 +48,8 @@
         <div class="try">
             {{ deck(movies, saves=false) }}
             <div class="deck-end" hidden>
-                {% if backdrops %}<img src="https://image.tmdb.org/t/p/w780{{ backdrops[-1] }}" alt="" loading="lazy">{% endif %}
                 <h2>That's how it works</h2>
+                <div class="liked"></div>
                 <p>Nothing you try here is saved. With an account, your likes are saved and MovieFlix picks movies to match them.</p>
                 <a class="btn" href="{{ url_for('register') }}">Create account</a>
             </div>

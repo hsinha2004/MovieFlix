@@ -152,10 +152,11 @@ assert home.count('<article class="pick') == 1 and 'class="slide-dot"' not in ho
 m.build_home_sections = lambda: []
 assert "can't load movies" in client.get('/').text.replace('&#39;', "'")
 assert client.get('/search').status_code == 200
-m.landing_cache.update(movies=[movie], timestamp=m.time.time())
+m.landing_cache.update(movies=[movie, {**movie, 'imdb_id': 'tmdb_55'}], timestamp=m.time.time())
 visitor = m.app.test_client()
 page = visitor.get('/landing').text
 assert 'id="deck-movies"' in page and 'data-swipe-url' not in page   # trying it out never saves
+assert page.count('still dim on"') == 1 and page.count('still dim"') == 1   # one film shows, the others wait
 assert '/b.jpg' in visitor.get('/login').text
 m.landing_cache.update(movies=[], timestamp=0)
 assert visitor.get('/landing').status_code == 200 and visitor.get('/login').status_code == 200

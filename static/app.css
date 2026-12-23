@@ -76,6 +76,9 @@ a { color: inherit; text-underline-offset: .2em; }
 /* A film still behind the content, faded so text on it stays readable whatever the picture */
 .film { position: relative; color-scheme: dark; --ink-2: var(--ink); background: var(--wall); color: var(--ink); }
 .film-still { position: absolute; inset: 0; overflow: hidden; }
+.still { opacity: 0; transition: opacity 0s .7s; }  /* one of several: the old picture stays until the new one covers it */
+.still.on { opacity: 1; z-index: 1; transition: none; }
+.still[hidden] { display: none; }
 .film-still img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .film-still::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--fade) 40px, transparent), linear-gradient(transparent 30%, var(--fade) 82%, var(--wall)), linear-gradient(90deg, var(--fade) 15%, transparent 80%); background-size: 100% 220px, auto, auto; background-repeat: no-repeat; --fade: color-mix(in srgb, var(--wall) 74%, transparent); }
 .film-still.dim::after { background: linear-gradient(transparent 60%, var(--wall)), linear-gradient(var(--fade) 0 0), linear-gradient(90deg, var(--fade), transparent); }
@@ -112,8 +115,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .toast.on { opacity: 1; pointer-events: auto; transition-duration: .25s; }  /* never display: none or visibility: hidden, or screen readers miss the first message */
 
 /* Posters */
-.poster, .deck-end img { outline: 1px solid var(--edge); outline-offset: -1px; }
-.deck-end img { width: 100%; object-fit: cover; border-radius: 6px; background: var(--hair); box-shadow: var(--shadow); }
+.poster { outline: 1px solid var(--edge); outline-offset: -1px; }
 .poster { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hair); border-radius: 4px; box-shadow: var(--shadow); }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .facts span:empty { display: none; }

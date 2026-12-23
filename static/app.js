@@ -169,7 +169,7 @@ if (slideBar) {
     });
 }
 
-$$('.card .poster, .deck-end img, .film-still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
+$$('.card .poster, .film-still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
 
 // Back to the page you came from, with its scroll position. In a new tab there is none, so the link is followed
 $('#back')?.addEventListener('click', e => {
@@ -243,6 +243,27 @@ if (deck) {
         img.src = movie.poster;
     }
 
+    // The landing page: the film behind everything is the one on the card, and the end sums up what was liked
+    let liked = [];
+    function showStill(movie) {
+        const next = stills.findIndex(el => el.dataset.id === movie?.imdb_id);
+        if (next < 0) return;
+        stills.slice(next, next + 2).forEach(el => el.hidden = false);   // the one after loads ahead of time
+        enter($('img', stills[next]), { transform: 'scale(1.1)' }, 5000);
+        if (stills[next].classList.contains('on')) return;
+        stills.forEach((el, i) => el.classList.toggle('on', i === next));
+        enter(stills[next], { opacity: 0 }, 600);
+    }
+    function showEnd() {
+        const best = tasteRows.filter(row => row.score > 0).sort((a, b) => b.score - a.score).slice(0, 2).map(row => row.genre);
+        $('.deck-end h2').textContent = best.length ? `You like ${best.join(' and ')}` : "That's how it works";
+        $('.liked').replaceChildren(...liked.map(movie => {
+            const img = Object.assign(new Image(), { className: 'poster', alt: movie.title, sizes: '340px' });
+            setPoster(img, movie);
+            return img;
+        }));
+    }
+
     // Keyboard focus moves on when its button is about to be hidden or switched off
     const rest = el => { if (deck.contains(document.activeElement)) { el.tabIndex = -1; el.focus({ preventScroll: true }); } };
 
@@ -255,8 +276,8 @@ if (deck) {
         const ended = !swipeUrl && !current;
         if ($('.deck-end')) {
             $('.deck-end').hidden = !ended;
-            if (queue.length < 2) $('.deck-end img')?.setAttribute('loading', 'eager');   // in time for the end, and only for those who get there
-            if (ended) rest($('.deck-end h2'));
+            if (ended) { showEnd(); rest($('.deck-end h2')); }
+            showStill(current);
             deck.classList.toggle('ended', ended);
         }
         if (swipeUrl) $('.deck-retry', deck).hidden = !!current || saving > 0;
@@ -279,6 +300,8 @@ if (deck) {
     async function judge(action, speed = 0) {
         if (!current) return;
         const movie = current, by = WEIGHT[action];
+        stopHint();
+        if (action === 'like') liked.push(movie);
 
         // A copy flies off while the next card is already usable, so quick swipes are never dropped
         const ghost = card.cloneNode(true);
@@ -327,6 +350,7 @@ if (deck) {
         try {
             await save(undoUrl, { imdb_id: movie.imdb_id, action: 'undo' });
             moveTaste(movie.genres, -WEIGHT[action]);
+            liked = liked.filter(m => m !== movie);
             if (current) queue.unshift(current);
             start = null;   // let go of a card held right now, or letting go would judge the wrong movie
             card.style.transition = 'none';
@@ -366,7 +390,7 @@ if (deck) {
         if (!e.isPrimary) return endDrag(e);   // a second finger is a pinch, not a swipe
         if (!current || e.button || visualViewport.scale > 1.01) return;   // zoomed in, a finger looks around
         const now = new DOMMatrix(getComputedStyle(card).transform);   // caught where it is, even while it springs back
-        start = { x: e.clientX - now.e, y: e.clientY - now.f, lastX: e.clientX, at: e.timeStamp };
+        start = { x: e.clientX - now.e, y: e.clientY - now.f, downX: e.clientX, lastX: e.clientX, at: e.timeStamp };
         speed = 0;
         card.setPointerCapture(e.pointerId);
         card.style.transition = 'none';
@@ -382,9 +406,10 @@ if (deck) {
     function endDrag(e) {
         if (!start) return;
         const x = e.type === 'pointerup' ? e.clientX - start.x : 0;
+        const hand = Math.abs(e.clientX - start.downX);   // a card caught off centre has not been swiped that far
         if (e.timeStamp - start.at > 80) speed = 0;   // held still before letting go
         start = null;
-        const flick = Math.abs(x) > 24 && speed * Math.sign(x) > .5;
+        const flick = hand > 24 && speed * Math.sign(x) > .5;
         if (Math.abs(x) > 90 || flick) judge(x > 0 ? 'like' : 'dislike', speed);
         else {
             const stamps = $$('.stamp', card).map(el => [el, el.style.opacity]);
@@ -395,6 +420,20 @@ if (deck) {
     }
     card.addEventListener('pointerup', endDrag);
     card.addEventListener('pointercancel', endDrag);
+
+    // Once, on the landing page, the card leans to each side to show what a swipe does
+    let hint = [];
+    function stopHint() { hint.forEach(a => a.cancel()); hint = []; }
+    if (!swipeUrl && !calm.matches) {
+        const lean = (el, frames) => el.animate(frames, { duration: 3000, delay: 1200, easing: 'ease-in-out' });
+        const at = (x, offset) => ({ offset, transform: `translateX(${x}px) rotate(${x * .06}deg)` }), show = (opacity, offset) => ({ offset, opacity });
+        hint = [
+            lean(card, [at(0, 0), at(64, .22), at(64, .34), at(0, .5), at(-64, .72), at(-64, .84), at(0, 1)]),
+            lean($('.stamp-like', card), [show(0, 0), show(1, .22), show(1, .34), show(0, .5), show(0, 1)]),
+            lean($('.stamp-pass', card), [show(0, 0), show(0, .5), show(1, .72), show(1, .84), show(0, 1)]),
+        ];
+        card.addEventListener('pointerdown', stopHint);   // runs after the drag has caught the card where it is
+    }
 
     showMovie(queue.shift());
 }
