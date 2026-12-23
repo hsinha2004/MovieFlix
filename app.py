@@ -837,7 +837,7 @@ def home():
         first = sections[0]['movies']
         picks = [m for m in first if m['backdrop']][:SLIDES] or first[:1]
         sections = [{**s, 'movies': [m for m in s['movies'] if m not in picks]} for s in sections]
-    response = make_response(render_template('recommendations.html', sections=sections, taste=taste,
+    response = make_response(render_template('recommendations.html', sections=sections, taste=taste, match_reason=match_reason,
                                              slides=[(m, match_reason(m['genres'], taste)) for m in picks]))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'

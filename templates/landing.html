@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{% from '_ui.html' import deck, taste_bars %}
+{% from '_ui.html' import deck, still, taste_bars %}
 {% block title %}Find your next movie{% endblock %}
 {% block head %}
     <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests what to watch next.">
     <style>
-        .landing { display: grid; gap: 24px clamp(40px, 7vw, 112px); padding: 12px var(--gutter) 40px; }
+        .landing { display: grid; gap: 24px clamp(40px, 7vw, 112px); padding: 64px var(--gutter) 40px; }
         .landing h1 { font-size: clamp(2.5rem, 6.8vw, 6rem); line-height: .95; }
         .landing .taste { --rows: 4; }
         .landing .lead { margin-top: 14px; font-size: var(--t-lg); line-height: 1.4; color: var(--ink-2); max-width: 36ch; }
@@ -23,10 +23,10 @@
             .landing .taste { --row: 1.875rem; }
         }
         @media (min-width: 900px) {
-            .landing { grid-template: auto auto 1fr / minmax(0, 1fr) minmax(340px, 400px); align-items: start; padding-top: 24px; }
+            .landing { grid-template: auto auto 1fr / minmax(0, 1fr) minmax(340px, 400px); align-items: start; min-height: min(100dvh, 1000px); padding-top: 88px; }
             .landing > .intro { padding-top: 24px; }
             .landing > .try { grid-area: 1 / 2 / -1 / 2; }
-            .landing > :not(.try) { grid-column: 1; }
+            .landing > :not(.try, .film-still) { grid-column: 1; }
             .landing .lead { margin-top: 24px; }
             .landing .taste { margin-top: 28px; max-width: 440px; }
             .landing .join { align-self: end; }
@@ -34,7 +34,9 @@
     </style>
 {% endblock %}
 {% block content %}
-    <div class="landing">
+    {% set backdrops = movies|selectattr('backdrop')|map(attribute='backdrop')|list %}
+    <div class="landing film">
+        {% if backdrops %}<div class="film-still dim">{{ still(backdrops[0]) }}</div>{% endif %}
         <div class="intro">
             <h1>Find your next movie by saying yes or no</h1>
             <p class="lead">{% if movies %}Try it on this week's trending movies and watch your taste take shape.{% else %}Like or pass on a few movies, and MovieFlix works out what you enjoy.{% endif %}</p>
@@ -43,8 +45,7 @@
         <div class="try">
             {{ deck(movies, saves=false) }}
             <div class="deck-end" hidden>
-                {% set still = movies|selectattr('backdrop')|list|last %}
-                {% if still %}<img src="https://image.tmdb.org/t/p/w780{{ still.backdrop }}" alt="" loading="lazy">{% endif %}
+                {% if backdrops %}<img src="https://image.tmdb.org/t/p/w780{{ backdrops[-1] }}" alt="" loading="lazy">{% endif %}
                 <h2>That's how it works</h2>
                 <p>Nothing you try here is saved. With an account, your likes are saved and MovieFlix picks movies to match them.</p>
                 <a class="btn" href="{{ url_for('register') }}">Create account</a>

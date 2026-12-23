@@ -20,6 +20,11 @@
 <img class="poster {{ extra_class }}" src="{{ src }}"{% if sizes %} srcset="{{ src }} 342w, {{ src|replace('/w342/', '/w500/') }} 500w" sizes="{{ sizes }}"{% endif %} alt="{{ alt }}"{% if lazy %} loading="lazy"{% endif %}{{ kwargs|xmlattr }} onerror="this.onerror=null; this.srcset=''; this.src='/static/no-poster.svg'">
 {%- endmacro %}
 
+{# A full-width film still. If TMDB ever drops the 1920 size, the 1280 one takes over #}
+{% macro still(path) -%}
+<img src="https://image.tmdb.org/t/p/w1280{{ path }}" srcset="https://image.tmdb.org/t/p/w780{{ path }} 780w, https://image.tmdb.org/t/p/w1280{{ path }} 1280w, https://image.tmdb.org/t/p/w1920_and_h800_multi_faces{{ path }} 1920w" sizes="100vw" alt="" draggable="false"{{ kwargs|xmlattr }} onerror="this.onerror=null; this.srcset=''">
+{%- endmacro %}
+
 {% macro facts(movie) -%}
 <p class="facts">{% if movie.year and movie.year != 'N/A' %}<span>{{ movie.year }}</span>{% endif %}{% if movie.rating != 'N/A' %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ movie.rating }}</span>{% endif %}</p>
 {%- endmacro %}
@@ -32,10 +37,11 @@
 </form>
 {% endmacro %}
 
-{% macro movie_card(movie, sizes='', react=false) %}
+{% macro movie_card(movie, sizes='', react=false, why='') %}
 <article class="card">
     <a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" class="card-link">
         {{ poster(movie.poster, sizes) }}
+        {% if why %}<p class="why">{{ why }}</p>{% endif %}
         <h3>{{ movie.title }}</h3>
         {{ facts(movie) }}
     </a>

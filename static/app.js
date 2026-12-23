@@ -162,14 +162,14 @@ if (slideBar) {
     const pause = $('.slide-pause');
     pause.addEventListener('click', () => pause.ariaLabel = slideBar.classList.toggle('stopped') ? 'Play slideshow' : 'Pause slideshow');
     let startX = null;
-    $('.stills').addEventListener('pointerdown', e => startX = e.pointerType === 'mouse' || !e.isPrimary ? null : e.clientX);
-    $('.stills').addEventListener('pointerup', e => {
+    $('.top').addEventListener('pointerdown', e => startX = e.pointerType === 'mouse' || !e.isPrimary ? null : e.clientX);
+    $('.top').addEventListener('pointerup', e => {
         const x = startX === null ? 0 : e.clientX - startX;
         if (Math.abs(x) > 40) showSlide(slideNow() - Math.sign(x));
     });
 }
 
-$$('.card .poster, .deck-end img, .still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
+$$('.card .poster, .deck-end img, .film-still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
 
 // The picture that was clicked carries over to the movie page, and back to its place on Back
 function carry(link) {

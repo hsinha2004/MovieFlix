@@ -116,7 +116,7 @@ real_home = m.build_home_sections
 m.build_home_sections = lambda: [{'title': 'Top picks for you', 'personal': True, 'movies': [
     {**movie, 'title': 'No still', 'backdrop': ''}, *({**movie, 'title': f'Film {n}'} for n in range(7))]}]
 home = client.get('/').text
-assert home.count('<article class="pick') == 5 and home.count('class="pick on"') == 1 and home.count('Picked for you') == 5
+assert home.count('<article class="pick') == 5 and home.count('class="pick on"') == 1 and home.count('Picked for you') == 8
 assert [t for t in ('No still', *(f'Film {n}' for n in range(7))) if f'<h3>{t}' in home] == ['No still', 'Film 5', 'Film 6']   # slides are not repeated in the row
 m.build_home_sections = lambda: [{'title': 'Highest rated', 'movies': [movie]}]
 home = client.get('/').text

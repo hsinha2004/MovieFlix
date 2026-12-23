@@ -1,28 +1,26 @@
 {% extends 'base.html' %}
+{% from '_ui.html' import still %}
 {% block head %}
     <style>
-        .auth { display: grid; align-items: center; gap: clamp(40px, 7vw, 112px); padding: 24px var(--gutter) 56px; }
-        .auth-form { width: 100%; max-width: 400px; margin-inline: auto; }
+        .auth { display: grid; grid-template-rows: 1fr auto; align-items: center; gap: 24px; min-height: calc(100dvh - 90px); padding: 80px var(--gutter) 24px; }
+        .auth-form { width: 100%; max-width: 440px; }
         .auth-form h1 { font-size: clamp(2.5rem, 6vw, 3.5rem); }
         .auth-form > p { margin-top: 10px; color: var(--ink-2); }
         .auth-form .flash { margin: 20px 0 0; color: var(--ink); }
         .auth-form form { display: grid; gap: 18px; margin: 24px 0; }
         .auth-form label { display: grid; gap: 6px; font-weight: 650; }
         .auth-form label span { font-weight: 400; font-size: var(--t-sm); color: var(--ink-2); }
-        .auth-form .field { font-weight: 400; }
-        .auth-still { margin: 0; }
-        .auth-still img { aspect-ratio: 16 / 10; }
-        .auth-still figcaption { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
-        @media (min-width: 900px) {
-            .auth.with-still { grid-template-columns: 400px minmax(0, 1fr); min-height: calc(100dvh - 150px); }
-        }
+        .auth-form .field { font-weight: 400; background: var(--wall); }
+        .auth-credit { font-size: var(--t-sm); }
+        @media (min-width: 768px) { .auth-credit { justify-self: end; } }
     </style>
 {% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
-    {% set still = landing_cache.movies|selectattr('backdrop')|first %}
-    <div class="auth{% if still %} with-still{% endif %}">
-        <div class="auth-form">
+    {% set film = landing_cache.movies|selectattr('backdrop')|first %}
+    <div class="auth film">
+        {% if film %}<div class="film-still">{{ still(film.backdrop) }}</div>{% endif %}
+        <div class="auth-form panel">
             <h1>{% block heading %}{% endblock %}</h1>
             <p>{% block subtitle %}{% endblock %}</p>
             {% for category, message in get_flashed_messages(with_categories=true) %}<p class="flash {{ category }}" role="alert">{{ message }}</p>{% endfor %}
@@ -39,11 +37,6 @@
             </form>
             <p>{% block switch %}{% endblock %}</p>
         </div>
-        {% if still %}
-        <figure class="auth-still">
-            <img src="https://image.tmdb.org/t/p/w1280{{ still.backdrop }}" alt="" loading="lazy">
-            <figcaption>{{ still.title }}{% if still.year != 'N/A' %}, {{ still.year }}{% endif %}. Trending this week.</figcaption>
-        </figure>
-        {% endif %}
+        {% if film %}<p class="auth-credit">{{ film.title }}{% if film.year != 'N/A' %}, {{ film.year }}{% endif %}. Trending this week.</p>{% endif %}
     </div>
 {% endblock %}

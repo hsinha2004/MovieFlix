@@ -1,24 +1,20 @@
 {% extends 'base.html' %}
-{% from '_ui.html' import icon, poster %}
+{% from '_ui.html' import icon, poster, still %}
 {% block title %}{{ movie.Title }}{% endblock %}
 {% macro known(value) %}{% if value and value != 'N/A' %}1{% endif %}{% endmacro %}
 {% block head %}
     <style>
-        .movie-still { height: clamp(200px, 56vw, min(56dvh, 560px)); background: var(--hair); }
-        .movie-still img { view-transition-name: still; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
-        .movie { display: grid; grid-template-columns: clamp(112px, 24vw, 300px) minmax(0, 1fr); gap: 0 clamp(16px, 4vw, 56px); padding: 0 var(--gutter) 56px; }
-        .movie-poster { grid-row: 1 / span 2; position: relative; margin-top: clamp(-160px, -14vw, -56px); }
-        .movie-poster .poster { view-transition-name: poster; }
-        .no-still .movie-poster { margin-top: 16px; }
-        .movie-head { padding-top: 20px; }
+        .movie-top { display: grid; grid-template: 1fr auto / clamp(104px, 18vw, 240px) minmax(0, 1fr); gap: 16px clamp(16px, 3vw, 40px); align-items: end; min-height: min(112vw, 76svh, 760px); padding: 64px var(--gutter) 28px; }
+        .movie-top .film-still img { view-transition-name: still; }
+        .movie-poster .poster { display: block; view-transition-name: poster; }
+        .movie-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
         .movie-head h1 { overflow-wrap: anywhere; }
-        .movie-head .facts { margin-top: 10px; }
-        .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; }
+        .back { grid-column: 1 / -1; justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; }
         .back:hover { text-decoration: underline; }
-        .movie-body { display: grid; gap: 28px; margin-top: 20px; max-width: 65ch; }
+        .movie-body { display: grid; gap: 32px clamp(40px, 7vw, 112px); padding: 28px var(--gutter) 56px; }
+        .movie-body > div { display: grid; align-content: start; gap: 32px; max-width: 44rem; }
+        .plot { max-width: 65ch; }
         .movie-body h2 { margin-bottom: 12px; }
-        .movie-body .reason + p { margin-top: -16px; }
-        .reason { font-weight: 650; }
         .people { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
         .people dt { color: var(--ink-2); }
         .providers { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -31,40 +27,25 @@
         .stars input { position: absolute; opacity: 0; pointer-events: none; }
         .stars .icon { width: 34px; height: 34px; fill: transparent; stroke: var(--line); stroke-width: 1.5; }
         .stars label:has(input:checked) .icon, .stars label:has(~ label input:checked) .icon,
-        .stars label:hover .icon, .stars label:has(~ label:hover) .icon { fill: var(--like); stroke: var(--on-like); }
+        .stars label:hover .icon, .stars label:has(~ label:hover) .icon { fill: var(--like); stroke: light-dark(var(--on-like), var(--like)); }
         .stars label:hover ~ label .icon { fill: transparent; stroke: var(--line); }
         .stars label:has(:focus-visible) { outline: 3px solid var(--action); outline-offset: -2px; }
         .stars .word { display: none; position: absolute; left: calc(100% + 8px); font-weight: 600; }
         .stars label:has(input:checked) .word { display: block; }
         .rate .btn { margin-top: 12px; }
-        @media (max-width: 767px) {
-            .movie-poster { grid-row: 1; }
-            .movie-head { padding-top: 0; }
-            .movie-head h1 { font-size: 2rem; }
-            .movie-body { grid-column: 1 / -1; }
-        }
-        @media (min-width: 768px) {
-            .movie-body { max-width: 44rem; }
-            .movie-body > p:not(.reason) { font-size: var(--t-lg); line-height: 1.45; }
-        }
-        @media (min-width: 768px) and (min-height: 640px) { .movie-poster { position: sticky; top: 88px; align-self: start; } }
-        @media (prefers-color-scheme: dark) {
-            .stars label:has(input:checked) .icon, .stars label:has(~ label input:checked) .icon,
-            .stars label:hover .icon, .stars label:has(~ label:hover) .icon { stroke: var(--like); }
-        }
+        @media (max-width: 767px) { .movie-head h1 { font-size: 2rem; } }
+        @media (min-width: 768px) { .plot { font-size: var(--t-lg); line-height: 1.45; } }
+        @media (min-width: 900px) { .movie-body { grid-template-columns: minmax(0, 1fr) minmax(300px, 26rem); } }
     </style>
 {% endblock %}
 {% block content %}
-    {% if movie.Backdrop %}
-    {# 60vw: phones get the 780 px file, still two pixels per point and less than half the download #}
-    <div class="movie-still"><img src="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ movie.Backdrop }} 1280w" sizes="(min-width: 768px) 100vw, 60vw" alt=""></div>
-    {% endif %}
-    <div class="movie{% if not movie.Backdrop %} no-still{% endif %}">
-        <div class="movie-poster">{{ poster(movie.Poster if known(movie.Poster) else '/static/no-poster.svg', '(max-width: 767px) 112px, 300px', movie.Title ~ ' poster', lazy=false) }}</div>
-
+    <div class="movie-top film">
+        {% if movie.Backdrop %}<div class="film-still">{{ still(movie.Backdrop, fetchpriority='high') }}</div>{% endif %}
+        <a class="back" id="back" href="{{ url_for('home') }}">{{ icon('prev') }}Back</a>
+        <div class="movie-poster">{{ poster(movie.Poster if known(movie.Poster) else '/static/no-poster.svg', '(max-width: 767px) 112px, 240px', movie.Title ~ ' poster', lazy=false) }}</div>
         <div class="movie-head">
-            <a class="back" id="back" href="{{ url_for('home') }}">{{ icon('prev') }}Back</a>
             <h1>{{ movie.Title }}</h1>
+            {% if reason %}<p class="why">Matches your taste for <span class="together">{{ reason }}</span></p>{% endif %}
             <p class="facts">
                 {% if known(movie.Year) %}<span>{{ movie.Year }}</span>{% endif %}
                 {% if known(movie.imdbRating) %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ '%.1f'|format(movie.imdbRating|float) }}</span>{% endif %}
@@ -72,16 +53,10 @@
                 {% if known(movie.Genre) %}<span>{{ movie.Genre|replace('Science Fiction', 'Sci-Fi') }}</span>{% endif %}
             </p>
         </div>
-
-        <div class="movie-body">
-            {% if reason %}<p class="reason">Matches your taste for <span class="together">{{ reason }}</span></p>{% endif %}
-            {% if known(movie.Plot) %}<p>{{ movie.Plot }}</p>{% endif %}
-
-            <dl class="people">
-                {% if known(movie.Director) %}<dt>Director</dt><dd>{{ movie.Director }}</dd>{% endif %}
-                {% if known(movie.Actors) %}<dt>Cast</dt><dd>{{ movie.Actors }}</dd>{% endif %}
-                {% if known(movie.Language) %}<dt>Language</dt><dd id="language">{{ movie.Language }}</dd>{% endif %}
-            </dl>
+    </div>
+    <div class="movie-body">
+        <div>
+            {% if known(movie.Plot) %}<p class="plot">{{ movie.Plot }}</p>{% endif %}
 
             {% if streaming %}
             <section>
@@ -90,6 +65,13 @@
                 <p class="source">Streaming data from <a href="https://www.justwatch.com">JustWatch</a>.</p>
             </section>
             {% endif %}
+        </div>
+        <div>
+            <dl class="people">
+                {% if known(movie.Director) %}<dt>Director</dt><dd>{{ movie.Director }}</dd>{% endif %}
+                {% if known(movie.Actors) %}<dt>Cast</dt><dd>{{ movie.Actors }}</dd>{% endif %}
+                {% if known(movie.Language) %}<dt>Language</dt><dd id="language">{{ movie.Language }}</dd>{% endif %}
+            </dl>
 
             <form class="rate" action="{{ url_for('rate_movie') }}" method="POST">
                 <input type="hidden" name="imdb_id" value="{{ imdb_id }}">

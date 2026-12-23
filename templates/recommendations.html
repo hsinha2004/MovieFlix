@@ -1,49 +1,50 @@
 {% extends 'base.html' %}
-{% from '_ui.html' import icon, facts, reactions, movie_card, taste_bars %}
+{% from '_ui.html' import icon, still, facts, reactions, movie_card, taste_bars %}
 {% block head %}
     <style>
-        .top { display: grid; gap: 20px clamp(32px, 5vw, 72px); padding: 16px var(--gutter) 24px; }
-        .top > :last-child { margin-top: 20px; }
+        .top { --still-h: min(105vw, 58svh); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 48px; padding: calc(var(--still-h) - 7rem) var(--gutter) 32px; touch-action: pan-y pinch-zoom; }
 
         /* The slideshow: pictures lie in one stack, texts in another, so a change moves nothing else */
-        .stills, .picks { display: grid; grid-template-columns: minmax(0, 1fr); }
-        .stills { position: relative; touch-action: pan-y pinch-zoom; }
-        .still, .pick { grid-area: 1 / 1; }
-        .still { opacity: 0; transition: opacity 0s .7s; }  /* the old picture stays until the new one covers it */
+        .stills { display: contents; }
+        .picks { display: grid; grid-template-columns: minmax(0, 1fr); pointer-events: none; }  /* only the text itself covers the picture */
+        .pick.on > * { pointer-events: auto; }
+        .still { height: var(--still-h); opacity: 0; transition: opacity 0s .7s; }  /* the old picture stays until the new one covers it */
         .still.on { opacity: 1; z-index: 1; transition: none; }
         .still[hidden] { display: none; }
         .pick { visibility: hidden; opacity: 0; transition: opacity .15s, visibility 0s .15s; }
         .pick.on { visibility: visible; opacity: 1; transition: opacity .35s .1s; }
-        .slide-bar { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: flex; align-items: center; padding-left: 6px; background: var(--case); border-radius: 6px; }
+        .slide-bar { z-index: 2; display: flex; align-items: center; justify-self: start; order: 1; margin-left: -4px; }
+        .top > :last-child { order: 2; }
         .slide-bar button { height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
-        .slide-bar button:hover { background: var(--wall); }
+        .slide-bar button:hover { background: var(--case); }
         .slide-turn, .slide-pause { width: 44px; display: grid; place-items: center; }
         .slide-bar .slide-dot { width: 32px; padding: 0 4px; }
-        .slide-dot span { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-        .slide-dot[aria-current="true"] span::before { content: ''; display: block; height: 100%; background: var(--bar); animation: slide-clock 8s linear; }
+        .slide-dot span { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 45%, var(--wall)); overflow: hidden; }
+        .slide-dot[aria-current="true"] span::before { content: ''; display: block; height: 100%; background: var(--like); animation: slide-clock 8s linear; }
         @keyframes slide-clock { from { transform: translateX(-100%); } }
         .slide-pause .icon-play, .stopped .icon-pause { display: none; }
         .stopped .slide-pause .icon-play { display: block; fill: currentColor; }
-        /* Paused, by the button, the keyboard or a resting mouse: the line stays full, and the 8 seconds start again afterwards */
+        /* Paused, by the button, the keyboard or a mouse resting on the text: the line stays full, and the 8 seconds start again afterwards */
         .stopped .slide-dot span::before, .top:has(.stills :focus-visible, .picks :focus-visible) .slide-dot span::before { animation: none !important; }
-        @media (hover: hover) { .top:has(.stills:hover, .picks:hover) .slide-dot span::before { animation: none !important; } }
+        @media (hover: hover) { .top:has(.slide-bar:hover, .picks:hover) .slide-dot span::before { animation: none !important; } }
         @media (hover: none) { .slide-turn { display: none; } }  /* touch screens swipe the picture */
         @media (prefers-reduced-motion: reduce) { .slide-dot span::before { animation: none !important; } .slide-pause { display: none; } }
 
-        .still img { aspect-ratio: 16 / 9; max-height: 56dvh; object-position: 50% 30%; }
-        .pick h2 { font-size: clamp(2.5rem, 1.9rem + 2vw, 3.75rem); overflow-wrap: anywhere; }
+        .pick { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 12px; }  /* the buttons stay in the same place on every slide */
+        .pick h2 { font-size: clamp(2.75rem, 1.7rem + 3.4vw, 4.75rem); line-height: .95; overflow-wrap: anywhere; }
         .pick h2 a { text-decoration: none; }
         .pick h2 a:hover { text-decoration: underline; }
-        .pick .reason { margin-top: 10px; font-weight: 650; }
-        .pick .facts { margin-top: 6px; }
-        .pick .overview { margin-top: 12px; max-width: 65ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-        .pick .reactions { margin-top: auto; padding-top: 18px; gap: 10px; }
-        .pick .react { min-width: 112px; min-height: 48px; border-color: var(--line); color: var(--ink); }
-        .pick .react[aria-pressed="true"] { border-color: transparent; }
-        .pick .react[value="like"][aria-pressed="true"] { color: var(--on-like); }
-        .pick .react[value="dislike"][aria-pressed="true"] { color: var(--on-pass); }
+        .pick .overview { max-width: 58ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+        .pick .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+        .pick .reactions { gap: 10px; }
+        .pick .react { min-width: 104px; min-height: 48px; background: var(--case); color: var(--ink); }
+        .pick .react:hover { background: var(--hair); }
+        .pick .react[value="like"] { background: var(--ink); color: var(--wall); }
+        .pick .react[value="like"][aria-pressed="true"] { background: var(--like); color: var(--on-like); }
+        .pick .react[value="dislike"][aria-pressed="true"] { background: var(--pass); color: var(--on-pass); }
         .top .taste-note { min-height: 0; }
-        .top .btn { margin-top: 20px; }
+        .top > :last-child { margin-top: 12px; }
+        .top > :last-child .btn { width: 100%; margin-top: 16px; }
 
         .row { padding-top: 32px; }
         .row-head { display: flex; align-items: center; gap: 16px; min-height: 44px; padding-inline: var(--gutter); }
@@ -57,31 +58,24 @@
         .row-posters { position: relative; display: flex; gap: 20px; overflow-x: auto; padding: 12px var(--gutter) 8px; scroll-padding-inline: var(--gutter); scroll-snap-type: x proximity; scroll-behavior: smooth; scrollbar-width: none; }
         .row-posters::-webkit-scrollbar { display: none; }
         .row-posters .card { flex: none; width: 176px; scroll-snap-align: start; }
-        .row-lead .row-posters .card { width: min(56vw, 240px); }
+        .row-lead .row-posters .card { width: min(48vw, 200px); }
         .home-end { padding-bottom: 56px; }
 
         @media (hover: none) { .row-arrows { display: none; } }  /* touch screens swipe the row */
-        .pick { display: flex; flex-direction: column; }  /* the buttons sit at the bottom, in the same place on every slide */
         @media (max-width: 767px) {
-            .top { padding-top: 4px; }
-            .stills { margin-inline: calc(var(--gutter) * -1); }
-            .still img { border-radius: 0; box-shadow: none; }
             .row { padding-top: 20px; }
             .row-posters { gap: 12px; }
             .row-posters .card { width: min(38vw, 176px); }
-            .pick .react { flex: 1; }
+            .pick .overview { -webkit-line-clamp: 2; }
+            .pick .actions, .pick .reactions { width: 100%; }
+            .pick .reactions { display: contents; }
+            .pick .actions > *, .pick .react { flex: 1 1 0; min-width: max-content; padding-inline: 8px; }
         }
-        @media (min-width: 1000px) {
-            .top { grid-template-columns: minmax(0, 1fr) 300px; }
-            .top > :last-child { margin-top: 0; }
-            .stills { grid-column: 1 / -1; }
-            .still img { height: min(50dvh, 560px); }
-        }
-        @media (min-width: 1200px) {  /* room for the buttons beside the title */
-            .pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; align-items: end; align-content: start; }
-            .pick > :not(.reactions, h2) { grid-column: 1 / -1; }
-            .pick h2 { grid-area: 1 / 1; }
-            .pick .reactions { grid-area: 1 / 2; margin: 0 0 6px; padding: 0; }
+        @media (min-width: 1000px) {  /* everything on the still: the movie on the left, your taste on the right */
+            .top { --still-h: 100%; grid-template: 1fr auto / minmax(0, 680px) 300px; justify-content: space-between; align-items: end; min-height: min(78dvh, 820px); padding: 96px var(--gutter) 28px; }
+            .picks { grid-area: 1 / 1 / 3 / 2; padding-bottom: 6px; }
+            .slide-bar { grid-area: 2 / 2; justify-self: end; margin: 0; }
+            .top > :last-child { grid-area: 1 / 2; margin: 0; }
         }
         @media (prefers-reduced-motion: reduce) { .row-posters { scroll-behavior: auto; } }
     </style>
@@ -89,17 +83,11 @@
 {% block content %}
     <h1 class="visually-hidden">Your movies</h1>
     {% if sections %}
-    <div class="top">
+    <div class="top film">
         <div class="stills">
             {% for movie, reason in slides %}
-            <a class="still{% if loop.first %} on{% endif %}"{% if not loop.first %} hidden{% endif %} href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" draggable="false" tabindex="-1" aria-hidden="true">
-                {% set when = 'fetchpriority="high"' if loop.first else 'loading="lazy"' %}
-                {% if movie.backdrop %}
-                {# 60vw: phones get the 780 px file, still two pixels per point and less than half the download #}
-                <img src="https://image.tmdb.org/t/p/w780{{ movie.backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ movie.backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ movie.backdrop }} 1280w" sizes="(min-width: 1000px) 1280px, (min-width: 768px) 100vw, 60vw" alt="" draggable="false" {{ when|safe }}>
-                {% else %}
-                <img src="{{ movie.poster }}" alt="">
-                {% endif %}
+            <a class="still film-still{% if loop.first %} on{% endif %}"{% if not loop.first %} hidden{% endif %} href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" draggable="false" tabindex="-1" aria-hidden="true">
+                {% if movie.backdrop %}{{ still(movie.backdrop, **({'fetchpriority': 'high'} if loop.first else {'loading': 'lazy'})) }}{% else %}<img src="{{ movie.poster }}" alt="">{% endif %}
             </a>
             {% endfor %}
             {% if slides|length > 1 %}
@@ -117,14 +105,17 @@
             {% for movie, reason in slides %}
             <article class="pick{% if loop.first %} on{% endif %}">
                 <h2><a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}">{{ movie.title }}</a></h2>
-                <p class="reason">{% if reason %}Picked because you like <span class="together">{{ reason }}</span>{% elif sections[0].personal %}Picked for you{% else %}{{ sections[0].title }}{% endif %}</p>
+                <p class="why">{% if reason %}Picked because you like <span class="together">{{ reason }}</span>{% elif sections[0].personal %}Picked for you{% else %}{{ sections[0].title }}{% endif %}</p>
                 {{ facts(movie) }}
                 {% if movie.overview %}<p class="overview">{{ movie.overview }}</p>{% endif %}
-                {{ reactions(movie, words=true) }}
+                <div class="actions">
+                    {{ reactions(movie, words=true) }}
+                    <a class="btn btn-quiet" href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" aria-label="Details of {{ movie.title }}">Details</a>
+                </div>
             </article>
             {% endfor %}
         </div>
-        <div>
+        <div class="panel">
             {{ taste_bars(taste, "Nothing here yet. Like a few movies and MovieFlix starts to learn what you enjoy.") }}
             <a class="btn" href="{{ url_for('swipe') }}">Discover more movies</a>
         </div>
@@ -142,7 +133,10 @@
                 </div>
             </div>
             <div class="row-posters" role="group" aria-labelledby="row-{{ loop.index }}" aria-describedby="hint-{{ loop.index }}">
-                {% for movie in section.movies %}{{ movie_card(movie, '(max-width: 767px) 56vw, 240px' if section.personal else '', react=true) }}{% endfor %}
+                {% for movie in section.movies %}
+                {% set why = match_reason(movie.genres, taste) %}
+                {{ movie_card(movie, react=true, why=('Because you like ' ~ why if why else 'Picked for you') if section.personal else '') }}
+                {% endfor %}
             </div>
         </section>
     {% endfor %}
