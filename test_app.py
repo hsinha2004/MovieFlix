@@ -41,6 +41,7 @@ again = np.sum(m.load_user_q_values(4), axis=0)
 assert again[m.GENRES.index('War')] == 1 and again[m.GENRES.index('Action')] == 1 and m.get_favorites(4) == ['tmdb_6', 'tmdb_7']
 
 client = m.app.test_client()
+real_format, real_details = m.format_movie, m.get_movie_details
 
 # Logged-out writes are refused
 assert client.post('/feedback', data={'imdb_id': 'tmdb_2', 'action': 'like'}).status_code == 302
@@ -327,6 +328,51 @@ assert new[0] == 'Trending this week' and new[-1] == 'Highest rated' and sum(t.s
 taste = [('Sci-Fi', 2), ('Drama', 1), *((g, 0) for g in m.GENRES[:5]), *((g, 0) for g in m.GENRES[12:]), ('Horror', -1)]
 days = [m.pick_home_genres(taste, day) for day in range(20)]
 assert all(d[:2] == ['Sci-Fi', 'Drama'] and 'Horror' not in d for d in days) and len({tuple(d) for d in days}) > 1
+
+# My movies: the newest reaction per movie, newest first, only this user's, in pages that an undo can't make skip a movie
+with client.session_transaction() as s:
+    s['user_id'] = 16
+assert 'No likes yet' in client.get('/my-movies').text
+m.format_movie, m.get_movie_details = real_format, real_details
+m.formatted_movie_cache.clear()
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("DELETE FROM movie_cache")
+for n in range(700, 730):
+    m.format_movie({'imdb_id': f'tmdb_{n}', 'title': f'<Film {n}>', 'poster_path': '/x.jpg', 'genre_ids': [878], 'vote_average': 8, 'backdrop_path': '/b.jpg', 'overview': 'Plot'})
+    react('like', movie=f'tmdb_{n}')
+react('like', movie='tmdb_700'), react('dislike', movie='tmdb_701'), react('skip', '/swipe', 'tmdb_702')
+client.post('/rate', data={'imdb_id': 'tmdb_703', 'rating': '4'}), client.post('/rate', data={'imdb_id': 'tmdb_703', 'rating': '1'})
+def mine(url):
+    page = client.get(url).text
+    return [int(n) for n in m.re.findall(r'<a href="/movie/tmdb_(\d+)" class="card-link">', page)], page
+m.tmdb_get = no_details
+m.formatted_movie_cache.clear()   # as after a restart: everything still comes from the database, without TMDB
+ids, page = mine('/my-movies')
+assert ids == [700, *range(729, 706, -1)] and page.count('value="like" aria-pressed="true"') == 24 and '&lt;Film 700&gt;' in page and '<Film' not in page
+assert m.formatted_movie_cache['tmdb_700']['overview'] == 'Plot' and m.formatted_movie_cache['tmdb_700']['backdrop'] == '/b.jpg'   # still complete for Home and Discover
+older = m.re.search(r'/my-movies\?show=liked&amp;before=\d+', page)[0].replace('&amp;', '&')
+react('undo', movie='tmdb_720')
+assert mine(older)[0] == [706, 705, 704, 703] and 'Older movies' not in mine(older)[1]
+ids, page = mine('/my-movies?show=passed')
+assert ids == [701] and page.count('value="dislike" aria-pressed="true"') == 1 and page.count('aria-pressed="true"') == 1
+ids, page = mine('/my-movies?show=rated')
+assert ids == [703] and 'You gave it 1 star<' in page and 'class="react"' not in page
+assert client.get('/my-movies?show=passed&before=1').location.endswith('/my-movies?show=passed')
+assert mine('/my-movies?show=junk&before=junk')[0][0] == 700 and client.get('/my-movies').headers['Cache-Control'] == 'no-store'
+assert m.app.test_client().get('/my-movies').location.endswith('/landing')
+# A movie TMDB can't give is counted, not hidden, and the time limit stops slow lookups
+with client.session_transaction() as s:
+    s['user_id'] = 17
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.executemany("INSERT INTO preferences (user_id, imdb_id, action) VALUES (17, ?, 'like')", [('tmdb_801',), ('tmdb_802',)])
+m.tmdb_get = lambda path, **params: {'title': 'No poster'} if path == '/movie/801' else None
+ids, page = mine('/my-movies')
+assert ids == [801] and "1 movie didn't load" in page and 'src="/static/no-poster.svg"' in page
+m.MY_MOVIES_SECONDS, m.tmdb_get = 0, no_details
+ids, page = mine('/my-movies')
+assert ids == [801] and "1 movie didn't load" in page
+with client.session_transaction() as s:
+    s['user_id'] = 15
 
 # Lists are asked for once an hour. When TMDB is down an old list is used, and a failure is never remembered
 asked = []

@@ -17,6 +17,7 @@
 
 {# Without sizes only the small poster (342 px wide) is offered. Extra arguments become attributes #}
 {% macro poster(src, sizes='', alt='', lazy=true, extra_class='') -%}
+{%- if src == 'N/A' %}{% set src = '/static/no-poster.svg' %}{% endif -%}
 <img class="poster {{ extra_class }}" src="{{ src }}"{% if sizes %} srcset="{{ src }} 342w, {{ src|replace('/w342/', '/w500/') }} 500w" sizes="{{ sizes }}"{% endif %} alt="{{ alt }}"{% if lazy %} loading="lazy"{% endif %}{{ kwargs|xmlattr }} onerror="this.onerror=null; this.srcset=''; this.src='/static/no-poster.svg'">
 {%- endmacro %}
 
@@ -29,15 +30,16 @@
 <p class="facts">{% if movie.year and movie.year != 'N/A' %}<span>{{ movie.year }}</span>{% endif %}{% if movie.rating != 'N/A' %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ movie.rating }}</span>{% endif %}</p>
 {%- endmacro %}
 
-{% macro reactions(movie, words=false) %}
+{# mine: 'like' or 'dislike' when the user already reacted #}
+{% macro reactions(movie, words=false, mine='') %}
 <form class="reactions" action="{{ url_for('feedback') }}" method="post" data-title="{{ movie.title }}" data-genres="{{ movie.genres|tojson|forceescape }}">
     <input type="hidden" name="imdb_id" value="{{ movie.imdb_id }}">
-    <button class="react" name="action" value="dislike" aria-pressed="false" aria-label="Pass on {{ movie.title }}">{{ icon('pass') }}{% if words %}Pass{% endif %}</button>
-    <button class="react" name="action" value="like" aria-pressed="false" aria-label="Like {{ movie.title }}">{{ icon('heart') }}{% if words %}Like{% endif %}</button>
+    <button class="react" name="action" value="dislike" aria-pressed="{{ 'true' if mine == 'dislike' else 'false' }}" aria-label="Pass on {{ movie.title }}">{{ icon('pass') }}{% if words %}Pass{% endif %}</button>
+    <button class="react" name="action" value="like" aria-pressed="{{ 'true' if mine == 'like' else 'false' }}" aria-label="Like {{ movie.title }}">{{ icon('heart') }}{% if words %}Like{% endif %}</button>
 </form>
 {% endmacro %}
 
-{% macro movie_card(movie, sizes='', react=false, why='') %}
+{% macro movie_card(movie, sizes='', react=false, why='', mine='') %}
 <article class="card">
     <a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" class="card-link">
         {{ poster(movie.poster, sizes) }}
@@ -45,7 +47,7 @@
         <h3>{{ movie.title }}</h3>
         {{ facts(movie) }}
     </a>
-    {% if react %}{{ reactions(movie) }}{% endif %}
+    {% if react %}{{ reactions(movie, mine=mine) }}{% endif %}
 </article>
 {% endmacro %}
 

@@ -102,6 +102,8 @@ a { color: inherit; text-underline-offset: .2em; }
 .nav { display: flex; gap: 24px; margin-right: auto; }
 .nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: none; cursor: pointer; }
 .nav-link:hover { text-decoration: underline; }
+@media (min-width: 48em) { .nav-link { white-space: nowrap; } }
+@media (min-width: 768px) and (max-width: 47.9em) { .header { flex-wrap: wrap; row-gap: 0; } }  /* only with very large text */
 .nav-link[aria-current] { box-shadow: inset 0 -3px var(--action); }
 .header-search { position: relative; width: min(280px, 30vw); }
 .header-search .field { min-height: 44px; padding-right: 48px; }
@@ -123,6 +125,8 @@ a { color: inherit; text-underline-offset: .2em; }
 .rating:has(output:empty) { display: none; }
 .rating .icon { width: 16px; height: 16px; }
 
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 40vw), 1fr)); gap: 28px 20px; }
+@media (max-width: 767px) { .grid { gap: 20px 14px; } }
 .card { min-width: 0; display: flex; flex-direction: column; }
 .card-link { display: block; text-decoration: none; }
 .card h3 { margin-top: 12px; font-size: var(--t-base); font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -186,8 +190,9 @@ a { color: inherit; text-underline-offset: .2em; }
     :root:has(.has-tabs) { --tabbar: calc(24px + 2.25rem + env(safe-area-inset-bottom, 0px)); }
     .has-tabs .nav, .has-tabs .header-search { display: none; }
     .header { justify-content: space-between; padding-block: 4px; }
-    .tabbar { color-scheme: dark; view-transition-name: tabbar; position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr); height: var(--tabbar); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--case); border-top: 1px solid var(--hair); }
-    .tabbar a { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); text-decoration: none; }
+    /* 4.9vw: with very large text the four labels stop growing where they would touch */
+    .tabbar { color-scheme: dark; view-transition-name: tabbar; position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--case); border-top: 1px solid var(--hair); }
+    .tabbar a { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: min(var(--t-sm), 4.9vw); white-space: nowrap; font-weight: 600; color: var(--ink-2); text-decoration: none; }
     .tabbar a:focus-visible { outline-offset: -4px; }
     .tabbar .icon { width: 24px; height: 24px; }
     .tabbar [aria-current] { color: var(--action); }

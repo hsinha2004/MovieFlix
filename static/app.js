@@ -72,13 +72,13 @@ $$('.reactions').forEach(form => form.addEventListener('submit', async e => {
     const lit = $('[aria-pressed="true"]', form), undo = btn === lit;
     const light = on => $$('.react', form).forEach(b => b.ariaPressed = String(b === on));
     const by = (undo ? 0 : WEIGHT[btn.value]) - (lit ? WEIGHT[lit.value] : 0);
-    const hint = () => $('.taste-note').style.visibility = tasteRows.some(row => row.score > 0) ? 'hidden' : '';   // "Nothing here yet" goes, its space stays
+    const hint = () => $('.taste-note')?.style.setProperty('visibility', tasteRows.some(row => row.score > 0) ? 'hidden' : '');   // "Nothing here yet" goes, its space stays
     light(undo ? null : btn);   // at once; put back below if the save fails
     moveTaste(genres, by);
     hint();
     try {
         await postForm(form.getAttribute('action'), { imdb_id: form.imdb_id.value, action: undo ? 'undo' : btn.value });
-        toast(undo ? `Undone. ${title} no longer counts.` : reactionText(btn.value, title, genres));
+        toast(undo ? `${btn.value === 'like' ? 'Like' : 'Pass'} removed from ${title}.` : reactionText(btn.value, title, genres));
     } catch (err) {
         light(lit);
         moveTaste(genres, -by);

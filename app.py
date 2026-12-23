@@ -438,6 +438,10 @@ def set_reaction(user_id, imdb_id, action):
         conn.execute("DELETE FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id))
         if action != 'undo':
             conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)", (user_id, imdb_id, action))
+            if card := formatted_movie_cache.get(imdb_id):  # so My movies needs no TMDB call. No 'Cast', so the movie page still fetches the rest
+                conn.execute("INSERT OR IGNORE INTO movie_cache (imdb_id, details, timestamp) VALUES (?, ?, ?)", (imdb_id, json.dumps(
+                    {'Title': card['title'], 'Poster': card['poster'], 'Backdrop': card['backdrop'], 'imdbRating': card['rating'],
+                     'Year': card['year'], 'Plot': card['overview'], 'Genre': ', '.join(card['genres'])}), int(time.time())))
     save_taste(user_id, imdb_id)
     recommendations_cache.pop(user_id, None)
 
@@ -978,6 +982,48 @@ def search():
     except Exception as e:
         logger.error(f"Error in search route: {e}")
         return render_template('error.html', title="We couldn't run that search", message="Try again in a few minutes."), 500
+
+MY_MOVIES_PAGE = 24
+MY_MOVIES_SECONDS = 5
+
+def get_cards(imdb_ids):
+    """These movies, ready to show. Asks TMDB only for those never saved, and only for 5 s: the rest come on the next visit."""
+    with sqlite3.connect(DB_PATH) as conn:
+        saved = dict(conn.execute(f"SELECT imdb_id, details FROM movie_cache WHERE imdb_id IN ({','.join('?' * len(imdb_ids))})", imdb_ids))
+    cards, started = [], time.time()
+    for imdb_id in imdb_ids:
+        card = formatted_movie_cache.get(imdb_id)
+        if not card:
+            details = json.loads(saved[imdb_id]) if imdb_id in saved else time.time() - started < MY_MOVIES_SECONDS and get_movie_details(imdb_id)
+            card = details and format_movie({**details, 'imdb_id': imdb_id, 'backdrop_path': details.get('Backdrop'),
+                                             'overview': '' if details.get('Plot') == 'N/A' else details.get('Plot')})
+        if card:
+            cards.append(card)
+    return cards
+
+@app.route('/my-movies')
+@login_required
+def my_movies():
+    """What this user liked, passed on or rated, newest first, to look back or change their mind."""
+    newest = "SELECT MAX(id), imdb_id, {} FROM {} WHERE user_id = ? GROUP BY imdb_id ORDER BY 1 DESC"  # SQLite takes the other columns from the MAX row
+    with sqlite3.connect(DB_PATH) as conn:
+        reactions = conn.execute(newest.format('action', 'preferences'), (session['user_id'],)).fetchall()
+        rated = conn.execute(newest.format('rating', 'ratings'), (session['user_id'],)).fetchall()
+    lists = {'liked': [r for r in reactions if r[2] == 'like'], 'passed': [r for r in reactions if r[2] == 'dislike'], 'rated': rated}
+    show = request.args.get('show')
+    if show not in lists:
+        show = 'liked'
+    before = request.args.get('before', type=int)  # an id, not a page number: undoing a few likes never makes the next page skip movies
+    rows = [r for r in lists[show] if not before or r[0] < before]
+    if before and not rows:
+        return redirect(url_for('my_movies', show=show))
+    page = rows[:MY_MOVIES_PAGE]
+    movies = get_cards([r[1] for r in page])
+    response = make_response(render_template('my_movies.html', show=show, counts={name: len(found) for name, found in lists.items()},
+                                             movies=movies, missing=len(page) - len(movies), mine={r[1]: r[2] for r in page},
+                                             older=page[-1][0] if len(rows) > len(page) else None))
+    response.headers['Cache-Control'] = 'no-store'  # Back must not light a heart that was just undone
+    return response
 
 @app.route('/movie/<imdb_id>')
 @login_required
