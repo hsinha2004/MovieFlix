@@ -36,6 +36,8 @@ app.config['TEMPLATES_AUTO_RELOAD'] = False
 app.jinja_env.globals['asset_version'] = int(max(f.stat().st_mtime for f in os.scandir(app.static_folder)))
 app.config['SESSION_COOKIE_SECURE'] = True  # browsers still accept it on http://127.0.0.1
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['PERMANENT_SESSION_LIFETIME'] = 30 * 86400  # signed in for 30 days, also after the browser closes
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False  # else a slow answer that lands after Sign out signs you back in
 
 @app.after_request
 def add_cache_headers(response):
@@ -796,6 +798,7 @@ def login():
                                    ORDER BY username = ? DESC LIMIT 1""", (username, username.strip(), username)).fetchone()
             if user and check_password_hash(user[1], password):
                 conn.execute("DELETE FROM login_attempts WHERE username = ?", (attempt_key,))
+                session.permanent = True
                 session['user_id'] = user[0]
                 session['username'] = user[2]
                 return redirect(url_for('home'))
@@ -819,6 +822,7 @@ def register():
                                           WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)""",
                                        (username, generate_password_hash(password), username))
             if created.rowcount == 1:
+                session.permanent = True
                 session['user_id'] = created.lastrowid
                 session['username'] = username
                 return redirect(url_for('home'))
@@ -827,8 +831,7 @@ def register():
 
 @app.route('/logout', methods=['POST'])
 def logout():
-    session.pop('user_id', None)
-    session.pop('username', None)
+    session.clear()
     return redirect(url_for('landing'))
 
 @app.route('/')

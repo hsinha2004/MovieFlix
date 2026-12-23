@@ -1,5 +1,6 @@
 """Self-check for scoring and per-user isolation. Run: python test_app.py (no network needed)."""
 import logging, os, sys, tempfile
+from email.utils import parsedate_to_datetime
 import numpy as np
 from flask import Response
 
@@ -200,6 +201,17 @@ assert auth('/login', 'twin', 'second').status_code == 302
 with m.sqlite3.connect(m.DB_PATH) as conn:
     conn.execute("UPDATE login_attempts SET at = at - ?", (m.LOGIN_LOCK_SECONDS,))
 assert auth('/login', 'Newbie_1', 'long enough').status_code == 302
+
+# Signing in or up lasts 30 days, set once: later pages never send the cookie again. Sign out deletes it
+def cookie_days(r):
+    expires = m.re.search(r'^session=[^;]+;.*Expires=([^;]+)', r.headers.get('Set-Cookie', ''))
+    return expires and round((parsedate_to_datetime(expires[1]).timestamp() - m.time.time()) / 86400, 2)
+assert cookie_days(auth('/register', 'stays_in', 'long enough')) == 30
+c = m.app.test_client()
+assert cookie_days(c.post('/login', data={'username': 'stays_in', 'password': 'long enough'})) == 30
+assert all('Set-Cookie' not in c.get(path).headers for path in ('/search', '/my-movies', '/static/app.css'))
+r = c.post('/logout')
+assert r.headers['Set-Cookie'].startswith('session=;') and c.get_cookie('session') is None and c.get('/search').location.endswith('/landing')
 
 # Forms from other websites are refused and change nothing; our own still work
 with client.session_transaction() as s:

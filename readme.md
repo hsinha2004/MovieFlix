@@ -78,7 +78,7 @@ templates/           One file per page
 
 - Passwords are stored hashed. Five wrong passwords lock a username for 15 minutes.
 - Forms sent from other websites are refused, and other sites cannot show MovieFlix in a frame.
-- Login cookies are sent over HTTPS only. The TMDB key is removed from the logs.
+- You stay signed in for 30 days, or until you sign out. Login cookies are sent over HTTPS only. The TMDB key is removed from the logs.
 - If TMDB stops answering, pages say so quickly instead of hanging, and recover by themselves.
 
 ## Credits
