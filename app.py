@@ -91,20 +91,23 @@ MIN_RATING = 6.0
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_PAUSE_SECONDS = 30
-tmdb_down_until = 0
+tmdb_failures = 0   # in a row
+tmdb_failed_at = 0
 
 def tmdb_get(path, **params):
-    """JSON from TMDB, or None. When TMDB stops answering, later calls fail at once for 30 s instead of each hanging the page."""
-    global tmdb_down_until
-    if not TMDB_API_KEY or time.time() < tmdb_down_until:
+    """JSON from TMDB, or None. One failed call is a hiccup; after two in a row, calls fail at once for 30 s instead of each hanging the page."""
+    global tmdb_failures, tmdb_failed_at
+    if not TMDB_API_KEY or (tmdb_failures > 1 and time.time() - tmdb_failed_at < TMDB_PAUSE_SECONDS):
         return None
     try:
-        resp = http_session.get(f"{TMDB_BASE_URL}{path}", params={'api_key': TMDB_API_KEY, **params}, timeout=(3, 5))
+        resp = http_session.get(f"{TMDB_BASE_URL}{path}", params={'api_key': TMDB_API_KEY, **params}, timeout=(1, 3) if tmdb_failures else (2, 5))
+        tmdb_failures = 0
         if resp.status_code == 200:
             return resp.json()
         logger.error(f"TMDB {path} returned {resp.status_code}")
     except requests.RequestException as e:
-        tmdb_down_until = time.time() + TMDB_PAUSE_SECONDS
+        tmdb_failures += 1
+        tmdb_failed_at = time.time()
         logger.error(f"TMDB is not answering: {e}")
     return None
 
@@ -624,7 +627,7 @@ def build_home_sections():
             popular = fetch_popular_movies(20)
             if popular: sections.append({'title': 'Popular movies', 'movies': popular})
 
-        if sections and time.time() >= tmdb_down_until:  # never keep an empty or half-built page
+        if sections and tmdb_failed_at < current_time - TMDB_PAUSE_SECONDS:  # never keep an empty or half-built page
             recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:

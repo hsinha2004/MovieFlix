@@ -26,6 +26,8 @@ function drawTaste() {
         el.style.setProperty('--fill', Math.max(0, score) / full);
         el.classList.toggle('on', score >= 0 && rank < 5);
     });
+    const liked = ranked.filter(row => row.score > 0).slice(0, 5);
+    $('#taste-text').textContent = liked.length ? `Strongest first: ${liked.map(row => `${row.genre} ${row.score}`).join(', ')}.` : 'No favorites yet.';
 }
 function moveTaste(genres, by) {
     tasteRows.forEach(row => { if (genres.includes(row.genre)) row.score += by; });
@@ -198,6 +200,7 @@ if (deck) {
     // Pointer events cover mouse, touch and pen
     let start = null;
     card.addEventListener('pointerdown', e => {
+        if (!e.isPrimary) return endDrag(e);   // a second finger is a pinch, not a swipe
         if (!current || e.button) return;
         start = { x: e.clientX, y: e.clientY };
         card.setPointerCapture(e.pointerId);

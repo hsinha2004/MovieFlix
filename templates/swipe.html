@@ -5,7 +5,7 @@
     <style>
         .discover { display: grid; gap: 24px 56px; padding: 16px var(--gutter) 32px; }
         @media (max-width: 999px) {
-            .discover .taste { order: -1; --row: 24px; --rows: 3; display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: baseline; }
+            .discover .taste { order: -1; --row: 1.5rem; --rows: 3; display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: baseline; }
             .discover .taste h2 { font-size: var(--t-lg); }
             .discover .taste-list { grid-column: 1 / -1; order: 1; margin-top: 4px; }
             .discover .taste-list li { font-size: var(--t-sm); }
@@ -16,10 +16,6 @@
             .discover { padding-block: 0 24px; gap: 14px; }
             .discover .deck { --deck-w: clamp(110px, calc((100dvh - 396px) * 2 / 3), 320px); gap: 14px; }
             .discover .deck-buttons { margin-top: 12px; }
-        }
-        @media (min-width: 540px) and (max-width: 767px) and (max-height: 500px) {  /* phone held sideways */
-            .discover .taste { order: 1; }
-            .discover .deck { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 36px; --deck-w: calc((100dvh - 150px) * 2 / 3); }
         }
         @media (max-width: 767px) and (min-height: 780px) {  /* tall phones have room for the plot */
             .discover .deck { --deck-w: clamp(140px, calc((100dvh - 456px) * 2 / 3), 320px); }
@@ -35,6 +31,14 @@
         }
         @media (min-width: 1000px) {
             .discover { grid-template-columns: minmax(0, 1fr) 260px; align-items: center; min-height: calc(100dvh - 130px); }
+        }
+        @media (min-width: 540px) and (max-height: 500px) {  /* phone held sideways: poster beside the buttons, all on one screen */
+            .discover { padding-top: 6px; }
+            .discover .taste { order: 1; }
+            .discover .deck { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 36px; --deck-w: max(110px, calc((100dvh - var(--tabbar) - 90px) * 2 / 3)); }
+            .discover .deck-info h2 { font-size: var(--t-xl); -webkit-line-clamp: 2; }
+            .discover .overview, .discover .deck-hint { display: none; }
+            .discover .deck-buttons { margin-top: 14px; }
         }
         @media (hover: none) { .discover .deck-hint { display: none; } }
     </style>

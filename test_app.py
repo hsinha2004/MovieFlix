@@ -183,13 +183,20 @@ m.get_movie_details = no_details
 m.format_movie({'imdb_id': 'tmdb_31', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878], 'vote_average': 8, 'release_date': '2020-01-01'})
 assert m.movie_vectors['tmdb_31'][i('Sci-Fi')] == 1 and m.movie_vectors['tmdb_31'][12] == 0.8
 
-# When TMDB stops answering, only the first call waits; it is tried again after the pause
+# One failed TMDB call is a hiccup. After two in a row TMDB is left alone, then tried again after the pause
+class Answer:
+    status_code = 200
+    json = staticmethod(lambda: {'ok': 1})
 calls = []
 def broken(*a, **k):
     calls.append(1)
     raise m.requests.ConnectionError('down')
-m.http_session.get = broken
-assert [m.tmdb_get('/x'), m.tmdb_get('/x')] == [None, None] and len(calls) == 1
+for get, answer in ((broken, None), (lambda *a, **k: Answer, {'ok': 1}), (broken, None), (broken, None)):
+    m.http_session.get = get
+    assert m.tmdb_get('/x') == answer
+assert m.tmdb_get('/x') is None and len(calls) == 3
+m.tmdb_failed_at -= m.TMDB_PAUSE_SECONDS
+assert m.tmdb_get('/x') is None and len(calls) == 4
 with client.session_transaction() as s:
     s['user_id'] = 13
 assert "can't search right now" in client.get('/search?q=alien').text.replace('&#39;', "'")
@@ -203,7 +210,7 @@ assert 13 not in m.recommendations_cache
 m._fetch_section = lambda *a: [movie]
 client.get('/')
 assert 13 not in m.recommendations_cache
-m.tmdb_down_until = 0
+m.tmdb_failed_at = 0
 client.get('/')
 assert 13 in m.recommendations_cache
 

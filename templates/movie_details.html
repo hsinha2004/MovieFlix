@@ -50,7 +50,8 @@
 {% endblock %}
 {% block content %}
     {% if movie.Backdrop %}
-    <div class="movie-still"><img src="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ movie.Backdrop }} 1280w" sizes="100vw" alt=""></div>
+    {# 60vw: phones get the 780 px file, still two pixels per point and less than half the download #}
+    <div class="movie-still"><img src="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ movie.Backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ movie.Backdrop }} 1280w" sizes="(min-width: 768px) 100vw, 60vw" alt=""></div>
     {% endif %}
     <div class="movie{% if not movie.Backdrop %} no-still{% endif %}">
         <div class="movie-poster">{{ poster(movie.Poster if known(movie.Poster) else '/static/no-poster.svg', '(max-width: 767px) 112px, 300px', movie.Title ~ ' poster', lazy=false) }}</div>

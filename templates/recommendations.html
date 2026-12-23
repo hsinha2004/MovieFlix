@@ -59,7 +59,8 @@
         <article class="pick">
             <a class="still" href="{{ url_for('movie_details', imdb_id=pick.imdb_id) }}" tabindex="-1" aria-hidden="true">
                 {% if pick.backdrop %}
-                <img src="https://image.tmdb.org/t/p/w780{{ pick.backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ pick.backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ pick.backdrop }} 1280w" sizes="(min-width: 1000px) 900px, 100vw" alt="" fetchpriority="high">
+                {# 60vw: phones get the 780 px file, still two pixels per point and less than half the download #}
+                <img src="https://image.tmdb.org/t/p/w780{{ pick.backdrop }}" srcset="https://image.tmdb.org/t/p/w780{{ pick.backdrop }} 780w, https://image.tmdb.org/t/p/w1280{{ pick.backdrop }} 1280w" sizes="(min-width: 1000px) 900px, (min-width: 768px) 100vw, 60vw" alt="" fetchpriority="high">
                 {% else %}
                 <img src="{{ pick.poster }}" alt="">
                 {% endif %}
@@ -88,7 +89,7 @@
                 </div>
             </div>
             <div class="row-posters" role="group" aria-labelledby="row-{{ loop.index }}" aria-describedby="hint-{{ loop.index }}">
-                {% for movie in section.movies %}{{ movie_card(movie, '(max-width: 767px) 38vw, 176px', react=true) }}{% endfor %}
+                {% for movie in section.movies %}{{ movie_card(movie, react=true) }}{% endfor %}
             </div>
         </section>
     {% endfor %}

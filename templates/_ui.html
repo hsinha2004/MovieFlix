@@ -13,8 +13,9 @@
 {%- endif %}</svg>
 {%- endmacro %}
 
-{% macro poster(src, sizes, alt='', lazy=true) -%}
-<img class="poster" src="{{ src }}" srcset="{{ src }} 342w, {{ src|replace('/w342/', '/w500/') }} 500w" sizes="{{ sizes }}" alt="{{ alt }}"{% if lazy %} loading="lazy"{% endif %} onerror="this.onerror=null; this.srcset=''; this.src='/static/no-poster.svg'">
+{# Without sizes only the small poster (342 px wide) is offered. Extra arguments become attributes #}
+{% macro poster(src, sizes='', alt='', lazy=true, extra_class='') -%}
+<img class="poster {{ extra_class }}" src="{{ src }}"{% if sizes %} srcset="{{ src }} 342w, {{ src|replace('/w342/', '/w500/') }} 500w" sizes="{{ sizes }}"{% endif %} alt="{{ alt }}"{% if lazy %} loading="lazy"{% endif %}{{ kwargs|xmlattr }} onerror="this.onerror=null; this.srcset=''; this.src='/static/no-poster.svg'">
 {%- endmacro %}
 
 {% macro facts(movie) -%}
@@ -29,7 +30,7 @@
 </form>
 {% endmacro %}
 
-{% macro movie_card(movie, sizes, react=false) %}
+{% macro movie_card(movie, sizes='', react=false) %}
 <article class="card">
     <a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}" class="card-link">
         {{ poster(movie.poster, sizes) }}
@@ -44,7 +45,8 @@
 <section class="taste" aria-labelledby="taste-title">
     <h2 id="taste-title">Your taste</h2>
     <div class="taste-list">
-        <ul>
+        <p class="visually-hidden" id="taste-text"></p>
+        <ul aria-hidden="true">
             {% for genre, score in taste %}
             <li data-genre="{{ genre }}" data-score="{{ score }}">{{ genre }}<span class="taste-bar"></span></li>
             {% endfor %}
@@ -59,9 +61,10 @@
 <div class="deck"{% if saves %} data-swipe-url="{{ url_for('swipe') }}" data-undo-url="{{ url_for('feedback') }}"{% endif %}>
     <script type="application/json" id="deck-movies">{{ movies|tojson }}</script>
     <div class="deck-stack">
-        <img class="poster deck-next" src="{{ (movies[1] or movies[0]).poster }}" sizes="340px" alt="">
+        {% set next = movies[1] or movies[0] %}
+        {{ poster(next.poster, '340px', lazy=false, extra_class='deck-next', **{'data-id': next.imdb_id}) }}
         <div class="deck-card">
-            <img class="poster" src="{{ movies[0].poster }}" sizes="340px" alt="" draggable="false">
+            {{ poster(movies[0].poster, '340px', lazy=false, draggable='false', **{'data-id': movies[0].imdb_id}) }}
             <span class="stamp stamp-like" aria-hidden="true">Like</span>
             <span class="stamp stamp-pass" aria-hidden="true">Pass</span>
         </div>
