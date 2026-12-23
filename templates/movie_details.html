@@ -9,14 +9,14 @@
         .movie-poster .poster { display: block; view-transition-name: poster; }
         .movie-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
         .movie-head h1 { overflow-wrap: anywhere; }
-        .back { grid-column: 1 / -1; justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; }
-        .back:hover { text-decoration: underline; }
+        .movie-top .back { grid-column: 1 / -1; justify-self: start; align-self: start; }
         .movie-body { display: grid; gap: 32px clamp(40px, 7vw, 112px); padding: 28px var(--gutter) 56px; }
         .movie-body > div { display: grid; align-content: start; gap: 32px; max-width: 44rem; }
         .plot { max-width: 65ch; }
         .movie-body h2 { margin-bottom: 12px; }
         .people { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
         .people dt { color: var(--ink-2); }
+        .people a { display: flex; align-items: center; width: fit-content; min-height: 44px; font-weight: 600; }
         .providers { display: flex; flex-wrap: wrap; gap: 8px; }
         .providers li { padding: 8px 14px; background: var(--case); border-radius: 4px; font-weight: 600; }
         .source { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
@@ -68,8 +68,8 @@
         </div>
         <div>
             <dl class="people">
-                {% if known(movie.Director) %}<dt>Director</dt><dd>{{ movie.Director }}</dd>{% endif %}
-                {% if known(movie.Actors) %}<dt>Cast</dt><dd>{{ movie.Actors }}</dd>{% endif %}
+                {% if known(movie.Director) %}<dt>Directed by</dt><dd>{{ movie.Director }}</dd>{% endif %}
+                {% if known(movie.Cast) %}<dt>Cast</dt><dd>{{ movie.Cast }}<a href="{{ url_for('movie_cast', imdb_id=imdb_id) }}">See full cast</a></dd>{% endif %}
                 {% if known(movie.Language) %}<dt>Language</dt><dd id="language">{{ movie.Language }}</dd>{% endif %}
             </dl>
 
@@ -90,10 +90,5 @@
     <script>
         // "en" becomes "English"; unknown codes stay as they are
         try { language.textContent = new Intl.DisplayNames(['en'], { type: 'language' }).of(language.textContent); } catch (e) {}
-        // Back to the page you came from, with its scroll position.
-        back.addEventListener('click', e => {
-            const from = document.referrer && new URL(document.referrer);
-            if (from && from.origin === location.origin && from.pathname !== location.pathname) { e.preventDefault(); history.back(); }
-        });
     </script>
 {% endblock %}

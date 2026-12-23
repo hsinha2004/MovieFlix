@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import icon %}
+{% block title %}Cast of {{ movie.Title }}{% endblock %}
+{% block head %}
+    <style>
+        .page h1 { margin: 8px 0 28px; overflow-wrap: anywhere; }
+        .cast { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px 28px; }
+        .cast li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: center; overflow-wrap: anywhere; line-height: 1.35; }
+        .cast .poster { aspect-ratio: 4 / 5; object-position: 50% 20%; box-shadow: none; }
+        .cast strong { display: block; font-weight: 650; }
+        .cast p span { color: var(--ink-2); font-size: var(--t-sm); }
+    </style>
+{% endblock %}
+{% block content %}
+    <div class="page">
+        <a class="back" id="back" href="{{ url_for('movie_details', imdb_id=imdb_id) }}">{{ icon('prev') }}Back</a>
+        <h1>Cast of {{ movie.Title }}</h1>
+        <ul class="cast">
+            {% for person in cast %}
+            <li>
+                {% if person.profile_path %}<img class="poster" src="https://image.tmdb.org/t/p/w185{{ person.profile_path }}" alt="" loading="lazy" onerror="this.onerror=null; this.removeAttribute('src')">{% else %}<span class="poster"></span>{% endif %}
+                <p><strong>{{ person.name }}</strong>{% if person.character %}<span>{{ person.character }}</span>{% endif %}</p>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+{% endblock %}

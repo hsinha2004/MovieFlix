@@ -53,6 +53,8 @@ a { color: inherit; text-underline-offset: .2em; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .together { display: inline-block; }  /* moves to the next line as one piece */
 .page { padding: 24px var(--gutter) 56px; }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; text-decoration: none; }
+.back:hover { text-decoration: underline; }
 .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon-star { fill: currentColor; stroke: none; }
 :is(.btn, .react, .row-arrows button, .stars label) .icon { transition: transform .25s var(--ease); }

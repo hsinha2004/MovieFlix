@@ -204,15 +204,16 @@ def get_movie_details(imdb_id):
         return movie_cache[imdb_id]
 
     # Try DB cache first
+    saved = {}
     try:
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute("SELECT details, timestamp FROM movie_cache WHERE imdb_id = ?", (imdb_id,))
             row = cursor.fetchone()
             if row:
-                cached_details = json.loads(row[0])
-                if 'Backdrop' in cached_details:  # rows saved before stills existed are fetched again
-                    movie_cache[imdb_id] = cached_details
-                    return cached_details
+                saved = json.loads(row[0])
+                if 'Cast' in saved:  # rows saved before the cast was stored are fetched again
+                    movie_cache[imdb_id] = saved
+                    return saved
     except Exception as e:
         logger.error(f"Error retrieving movie details from DB cache: {e}")
 
@@ -226,8 +227,10 @@ def get_movie_details(imdb_id):
                 movie_id = found['movie_results'][0]['id']
 
         if movie_id:
-            details = tmdb_get(f"/movie/{movie_id}")
+            details = tmdb_get(f"/movie/{movie_id}", append_to_response='credits')
             if details:
+                credits = details.get('credits') or {}
+                names = lambda people: ', '.join(p['name'] for p in people[:5]) or 'N/A'
                 # Safe extraction of potentially null fields
                 release_date = details.get('release_date') or ''
                 year = release_date.split('-')[0] if release_date else 'N/A'
@@ -244,8 +247,8 @@ def get_movie_details(imdb_id):
                     'Runtime': details.get('runtime') or 'N/A',
                     'Plot': details.get('overview') or 'N/A',
                     'Genre': genre_str,
-                    'Director': 'N/A',
-                    'Actors': 'N/A',
+                    'Director': names([p for p in credits.get('crew', []) if p.get('job') == 'Director']),
+                    'Cast': names(credits.get('cast', [])),
                     'Writer': 'N/A',
                     'Language': details.get('original_language') or 'N/A',
                     'Awards': 'N/A'
@@ -261,7 +264,7 @@ def get_movie_details(imdb_id):
                 return formatted_movie
     except Exception as e:
         logger.error(f"Failed to fetch movie {imdb_id} from TMDB: {e}")
-    return {}
+    return saved  # an older row still beats an error page while TMDB is down
 
 def get_streaming_providers(title, imdb_id=None):
     """Get real streaming providers from TMDB watch/providers API."""
@@ -998,6 +1001,16 @@ def movie_details(imdb_id):
     except Exception as e:
         logger.error(f"Error in movie_details route: {e}")
         return render_template('error.html', title="We couldn't load that movie", message="Try again in a few minutes."), 500
+
+@app.route('/movie/<imdb_id>/cast')
+@login_required
+def movie_cast(imdb_id):
+    movie = get_movie_details(imdb_id) if MOVIE_ID.fullmatch(imdb_id) else None
+    cast = movie and (tmdb_get(f"/movie/{imdb_id.removeprefix('tmdb_')}/credits") or {}).get('cast')  # TMDB takes IMDb ids here too
+    if not cast:
+        return render_template('error.html', title="We can't show that cast",
+                               message="The link may be wrong, or our movie source may be busy. Try again in a few minutes."), 404
+    return render_template('cast.html', movie=movie, imdb_id=imdb_id, cast=cast)
 
 init_db()
 

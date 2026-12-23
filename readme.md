@@ -13,7 +13,7 @@ By Harsh Sinha and Ankit Kumar.
 - **Discover:** judge one movie at a time by swiping, clicking or pressing the arrow keys. Skip a movie you haven't seen: it changes nothing about your taste. Undo takes back the last one.
 - **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
 - **Home:** a slideshow of five top picks, each with the reason it was picked, then rows: more top picks, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
-- **Movie pages:** plot, rating, length, where to stream it, and your own star rating.
+- **Movie pages:** plot, rating, length, director, full cast, where to stream it, and your own star rating.
 - **Search:** any title in the TMDB catalogue.
 - Works on phones and computers, in light and dark mode, and with a keyboard.
 

@@ -171,6 +171,12 @@ if (slideBar) {
 
 $$('.card .poster, .deck-end img, .film-still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
 
+// Back to the page you came from, with its scroll position. In a new tab there is none, so the link is followed
+$('#back')?.addEventListener('click', e => {
+    const from = document.referrer && new URL(document.referrer);
+    if (history.length > 1 && from && from.origin === location.origin && from.pathname !== location.pathname) { e.preventDefault(); history.back(); }
+});
+
 // The picture that was clicked carries over to the movie page, and back to its place on Back
 function carry(link) {
     const card = link?.closest('.card'), top = link?.closest('.still, .pick');

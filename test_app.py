@@ -99,6 +99,34 @@ page = client.get('/movie/tmdb_2').text
 assert 'value="4" checked' in page and '2 h 16 min' in page and '8.3' in page and '8.268' not in page
 assert [m.format_runtime(x) for x in (45, 60, 136)] == ['45 min', '1 h', '2 h 16 min']
 
+# The movie page names the director and first five cast members. Rows saved without them are fetched again, or shown as they are while TMDB is down
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("INSERT INTO movie_cache (imdb_id, details) VALUES ('tmdb_6', ?)", (m.json.dumps({'Title': 'Old row', 'Backdrop': '', 'Director': 'N/A'}),))
+real_get, m.tmdb_get = m.tmdb_get, lambda path, **params: None
+page = client.get('/movie/tmdb_6')
+assert page.status_code == 200 and 'Old row' in page.text and 'Directed by' not in page.text
+crew = [{'name': 'Writer W', 'job': 'Writer'}, {'name': 'Dir A', 'job': 'Director'}, {'name': 'Dir B', 'job': 'Director'}]
+m.tmdb_get = lambda path, **params: {'title': 'New row', 'credits': {'crew': crew, 'cast': [{'name': f'Actor {n}'} for n in range(7)]}}
+page = client.get('/movie/tmdb_6').text
+assert '<dd>Dir A, Dir B</dd>' in page and '<dd>Actor 0, Actor 1, Actor 2, Actor 3, Actor 4<a ' in page, page
+m.movie_cache.pop('tmdb_6')
+m.tmdb_get = None   # saved now, so a restart needs no TMDB call
+assert client.get('/movie/tmdb_6').text == page
+m.tmdb_get = lambda path, **params: {'title': 'No credits'}
+page = client.get('/movie/tmdb_7').text
+assert 'No credits' in page and 'Directed by' not in page and '<dt>Cast' not in page
+
+# The full cast has its own page: everyone, with their role, and a plain tile when there is no photo
+assert '<a href="/movie/tmdb_6/cast">See full cast</a>' in client.get('/movie/tmdb_6').text
+people = [{'name': f'Actor {n}', 'character': '<Hero>' if n else None, 'profile_path': '/p.jpg' if n else None} for n in range(30)]
+m.tmdb_get = lambda path, **params: {'cast': people} if path == '/movie/6/credits' else None
+page = client.get('/movie/tmdb_6/cast').text
+assert page.count('<strong>') == 30 and page.count('&lt;Hero&gt;') == 29 and page.count('/w185/p.jpg') == 29 and page.count('<span class="poster">') == 1
+m.tmdb_get = lambda path, **params: None
+assert client.get('/movie/tmdb_6/cast').status_code == client.get('/movie/x/cast').status_code == 404
+assert m.app.test_client().get('/movie/tmdb_6/cast').location.endswith('/landing')
+m.tmdb_get = real_get
+
 # List results carry genre ids, not names
 fmt = m.format_movie({'imdb_id': 'tmdb_5', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878, 28], 'vote_average': 7.583})
 assert fmt['genres'] == ['Action', 'Sci-Fi'] and fmt['rating'] == '7.6', fmt
