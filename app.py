@@ -18,7 +18,7 @@ http_session.mount('https://', HTTPAdapter(max_retries=retries))
 http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
 
 from functools import lru_cache
-from datetime import datetime
+from datetime import date, datetime
 import time
 
 import os
@@ -83,7 +83,8 @@ logging.getLogger('urllib3').setLevel(logging.WARNING)
 
 GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime",
           "Drama", "Fantasy", "Horror", "Mystery", "Romance",
-          "Sci-Fi", "Thriller"]
+          "Sci-Fi", "Thriller",
+          "Documentary", "Family", "History", "Music", "War", "Western"]  # new ones go last: init_db() lengthens saved tastes
 DB_PATH = os.path.join(basedir, "movieflix.db")
 CURRENT_YEAR = datetime.now().year
 MIN_RATING = 6.0
@@ -110,6 +111,22 @@ def tmdb_get(path, **params):
         tmdb_failed_at = time.time()
         logger.error(f"TMDB is not answering: {e}")
     return None
+
+tmdb_cache = {}  # (path, params) -> (answer, when)
+
+def tmdb_cached(path, **params):
+    """tmdb_get, remembered for an hour, as these lists are the same for every visitor. An old answer beats none."""
+    key = (path, *sorted(params.items()))
+    answer, when = tmdb_cache.get(key, (None, 0))
+    if time.time() - when > 3600:
+        fresh = tmdb_get(path, **params)
+        if not fresh:
+            return answer
+        if len(tmdb_cache) >= 200:
+            tmdb_cache.clear()
+        tmdb_cache[key] = (fresh, time.time())
+        return fresh
+    return answer
 
 TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/w342"
 
@@ -391,17 +408,16 @@ def load_user_q_values(user_id):
         logger.error(f"Error loading Q-values for user {user_id}: {e}")
     return rows
 
-def update_q(user_id, imdb_id, reward):
-    """Add reward * movie vector to the user's stored Q-vector for this movie."""
-    delta = get_movie_vector({'imdbID': imdb_id}) * reward
+def save_taste(user_id, imdb_id):
+    """Store what this movie says about the user: its vector times +1 for a like or -1 for a pass, plus -1 to +1 for its stars."""
+    vector = get_movie_vector({'imdbID': imdb_id})
     with sqlite3.connect(DB_PATH) as conn:
-        row = conn.execute("SELECT q_values FROM q_table_users WHERE user_id = ? AND imdb_id = ?",
-                           (user_id, imdb_id)).fetchone()
-        existing = np.array(json.loads(row[0])) if row else np.zeros(VECTOR_LEN)
-        if existing.shape != (VECTOR_LEN,):
-            existing = np.zeros(VECTOR_LEN)
-        conn.execute("INSERT OR REPLACE INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
-                     (user_id, imdb_id, json.dumps((existing + delta).tolist())))
+        action = conn.execute("SELECT action FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id)).fetchone()
+        reward = {'like': 1, 'dislike': -1}.get(action and action[0], 0) + ((get_user_rating(user_id, imdb_id) or 3) - 3) / 2
+        conn.execute("DELETE FROM q_table_users WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id))
+        if reward:
+            conn.execute("INSERT INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
+                         (user_id, imdb_id, json.dumps((vector * reward).tolist())))
 
 MOVIE_ID = re.compile(r'tt[0-9]{7,9}|tmdb_[0-9]{1,9}')
 
@@ -414,15 +430,12 @@ def movie_id_error(imdb_id):
     return None
 
 def set_reaction(user_id, imdb_id, action):
-    """Save 'like' or 'dislike', or 'undo' to remove it. Replaces earlier reactions, so repeats never count twice."""
+    """Save 'like', 'dislike' or 'skip', or 'undo' to remove it. Replaces earlier reactions, so repeats never count twice."""
     with sqlite3.connect(DB_PATH) as conn:
-        old = conn.execute("SELECT action FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id)).fetchall()
         conn.execute("DELETE FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id))
         if action != 'undo':
             conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)", (user_id, imdb_id, action))
-    reward = {'like': 1, 'dislike': -1, 'undo': 0}[action] - sum(1 if a == 'like' else -1 for (a,) in old)
-    if reward:
-        update_q(user_id, imdb_id, reward)
+    save_taste(user_id, imdb_id)
     recommendations_cache.pop(user_id, None)
 
 def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
@@ -465,12 +478,13 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
 
 recommendations_cache = {}  # user_id -> {'sections', 'timestamp'}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
+SLIDES = 5  # movies in the slideshow on Home, taken from its first row
 
-def get_seen_ids(user_id):
-    """Movies this user liked, passed on or rated. They are never suggested again."""
+def get_seen_ids(user_id, skipped=False):
+    """Movies this user liked, passed on or rated: never suggested again. Skipped ones only stay out of Discover."""
     with sqlite3.connect(DB_PATH) as conn:
-        return {row[0] for row in conn.execute("""SELECT imdb_id FROM preferences WHERE user_id = ?
-                                                  UNION SELECT imdb_id FROM ratings WHERE user_id = ?""", (user_id, user_id))}
+        return {row[0] for row in conn.execute("""SELECT imdb_id FROM preferences WHERE user_id = ? AND (? OR action IS NOT 'skip')
+                                                  UNION SELECT imdb_id FROM ratings WHERE user_id = ?""", (user_id, skipped, user_id))}
 
 def get_favorites(user_id, count=2):
     """The newest movies this user liked or gave 4 or 5 stars. Every reaction rewrites its row, so rowid is their order."""
@@ -542,7 +556,8 @@ def _get_top_genres(genre_preference, n=3):
     genre_scores.sort(key=lambda x: x[1], reverse=True)
     return [g for g, s in genre_scores[:n] if s > 0]
 
-GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53}
+GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53,
+             "Documentary": 99, "Family": 10751, "History": 36, "Music": 10402, "War": 10752, "Western": 37}
 
 def _take_movies(found, limit, exclude_ids):
     """Up to `limit` movies of a TMDB list, ready to show. Skips excluded ids and adds the taken ones to exclude_ids."""
@@ -561,14 +576,21 @@ def _take_movies(found, limit, exclude_ids):
 def _fetch_section(path, params, limit, exclude_ids):
     """Fetch a TMDB movie list, skipping excluded ids; adds shown ids to exclude_ids."""
     try:
-        return _take_movies((tmdb_get(path, **params) or {}).get('results', []), limit, exclude_ids)
+        return _take_movies((tmdb_cached(path, **params) or {}).get('results', []), limit, exclude_ids)
     except Exception as e:
         logger.error(f"TMDB {path} failed: {e}")
         return []
 
-def _fetch_genre_section(genre_name, limit=12, exclude_ids=None):
-    return _fetch_section('/discover/movie', {'with_genres': GENRE_IDS.get(genre_name, 28), 'sort_by': 'popularity.desc',
-                          'vote_count.gte': 100, 'page': random.randint(1, 10)}, limit, exclude_ids if exclude_ids is not None else set())
+def _fetch_genre_section(genre_name, page, limit, exclude_ids):
+    return _fetch_section('/discover/movie', {'with_genres': GENRE_IDS[genre_name], 'sort_by': 'popularity.desc',
+                          'vote_count.gte': 100, 'page': page}, limit, exclude_ids)
+
+GENRE_ROWS = 8
+
+def pick_home_genres(taste, day):
+    """The genres to show on Home: liked ones first, then others that change daily. Never one the user dislikes."""
+    others = random.Random(day).sample(taste, len(taste))
+    return [g for g, score in sorted(others, key=lambda x: -x[1]) if score >= 0][:GENRE_ROWS]
 
 def build_home_sections():
     user_id = session.get('user_id', 1)
@@ -582,34 +604,34 @@ def build_home_sections():
         genre_pref = _get_genre_preference()
         sections = []
 
-        trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
-        if trending:
-            sections.append({'title': 'Trending this week', 'movies': trending})
-
         if genre_pref is not None:
             # What TMDB recommends next to this user's newest favorites, plus what is popular now, ranked by their taste
             similar = []
             for favorite in get_favorites(user_id):
-                found = tmdb_get(f"/movie/{favorite.removeprefix('tmdb_')}", append_to_response='recommendations')
+                found = tmdb_cached(f"/movie/{favorite.removeprefix('tmdb_')}", append_to_response='recommendations')
                 if found:
                     similar.append((found['title'], found['recommendations']['results']))
             pool = {}
-            for m in sum((movies for _, movies in similar), (tmdb_get("/movie/popular", page=1) or {}).get('results', [])):
+            for m in sum((movies for _, movies in similar), (tmdb_cached("/movie/popular", page=1) or {}).get('results', [])):
                 m['imdb_id'] = m['imdbID'] = f"tmdb_{m['id']}"
                 pool[m['imdb_id']] = m
-            for_you = _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], 12, all_shown_ids)
+            for_you = _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], 12 + SLIDES, all_shown_ids)
             if for_you:
-                sections.append({'title': 'More picks for you', 'movies': for_you, 'personal': True})
+                sections.append({'title': 'Top picks for you', 'movies': for_you, 'personal': True})
             for title, movies in similar:
                 because = _take_movies(movies, 12, all_shown_ids)
                 if len(because) >= 4:
                     sections.append({'title': f'Because you liked {title}', 'movies': because})
 
-            top_genres = _get_top_genres(genre_pref, n=3)
-            for genre in top_genres:
-                genre_movies = _fetch_genre_section(genre, limit=12, exclude_ids=all_shown_ids)
-                if len(genre_movies) >= 4:
-                    sections.append({'title': f'Popular in {genre}', 'movies': genre_movies})
+        trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
+        if trending:
+            sections.append({'title': 'Trending this week', 'movies': trending})
+
+        day = date.today().toordinal()  # the same rows all day, so Back finds them where they were
+        for genre in pick_home_genres(get_taste(), day):
+            genre_movies = _fetch_genre_section(genre, day % 10 + 1, 12, all_shown_ids)
+            if len(genre_movies) >= 4:
+                sections.append({'title': f'Popular in {genre}', 'movies': genre_movies})
 
         top_rated = _fetch_section('/movie/top_rated', {'page': 1}, 12, all_shown_ids)
         if top_rated:
@@ -667,6 +689,12 @@ def init_db():
                          imdb_id TEXT,
                          rating INTEGER)''')
         conn.execute('CREATE TABLE IF NOT EXISTS login_attempts (username TEXT COLLATE NOCASE, at INTEGER)')
+        # Tastes saved before a genre was added get a 0 for it. Without this they no longer fit and would be ignored
+        for rowid, values in conn.execute("SELECT rowid, q_values FROM q_table_users").fetchall():
+            q = json.loads(values)
+            if 3 < len(q) < VECTOR_LEN:
+                conn.execute("UPDATE q_table_users SET q_values = ? WHERE rowid = ?",
+                             (json.dumps(q[:-3] + [0] * (VECTOR_LEN - len(q)) + q[-3:]), rowid))
         conn.commit()
 
     check_and_add_timestamp_column()
@@ -804,14 +832,13 @@ def home():
     elapsed = (datetime.now() - start_time).total_seconds()
     logger.info(f"Home page built in {elapsed:.2f}s with {len(sections)} sections")
     taste = get_taste()
-    pick, personal = None, False
+    picks = []
     if sections:
-        source = next((s for s in sections if s.get('personal')), sections[0])
-        personal = bool(source.get('personal'))
-        pick = next((m for m in source['movies'] if m['backdrop']), source['movies'][0])
-        sections = [{**s, 'movies': [m for m in s['movies'] if m is not pick]} for s in sections]
-    response = make_response(render_template('recommendations.html', sections=sections, taste=taste, pick=pick, personal=personal,
-                                             reason=match_reason(pick['genres'], taste) if pick else ''))
+        first = sections[0]['movies']
+        picks = [m for m in first if m['backdrop']][:SLIDES] or first[:1]
+        sections = [{**s, 'movies': [m for m in s['movies'] if m not in picks]} for s in sections]
+    response = make_response(render_template('recommendations.html', sections=sections, taste=taste,
+                                             slides=[(m, match_reason(m['genres'], taste)) for m in picks]))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
@@ -827,7 +854,7 @@ def get_swipe_movies(exclusion_list, count=5):
         top_genres = _get_top_genres(genre_pref, n=2)
         if top_genres:
             genre = random.choice(top_genres)
-            candidates = _fetch_genre_section(genre, limit=20, exclude_ids=exclusion_list)
+            candidates = _fetch_genre_section(genre, random.randint(1, 10), 20, exclusion_list)
             
     # Fallback or 25% random branch
     if not candidates:
@@ -843,14 +870,14 @@ def swipe():
         if request.method == 'POST':
             imdb_id = request.form.get('imdb_id')
             action = request.form.get('action')
-            if action not in ('like', 'dislike'):
+            if action not in ('like', 'dislike', 'skip'):
                 return jsonify({'success': False, 'error': 'Missing or invalid parameters'}), 400
             if error := movie_id_error(imdb_id):
                 return error
             set_reaction(user_id, imdb_id, action)
 
         # 'shown' = cards the browser already holds, some not judged yet
-        movies = get_swipe_movies(get_seen_ids(user_id) | set(request.form.get('shown', '').split(',')))
+        movies = get_swipe_movies(get_seen_ids(user_id, skipped=True) | set(request.form.get('shown', '').split(',')))
     except sqlite3.Error as e:
         logger.error(f"Database error in swipe: {e}")
         if request.method == 'POST':
@@ -913,13 +940,12 @@ def rate_movie():
             flash("Choose a rating from 1 to 5 stars.", "error")
             return redirect(back)
 
-        previous = get_user_rating(user_id, imdb_id) or 3  # 3 stars is neutral
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("INSERT INTO ratings (user_id, imdb_id, rating) VALUES (?, ?, ?)",
                          (user_id, imdb_id, rating))
             conn.commit()
 
-        update_q(user_id, imdb_id, (rating - previous) / 2)  # a changed rating replaces the old one
+        save_taste(user_id, imdb_id)
         recommendations_cache.pop(user_id, None)
 
         flash("Rating saved.", "success")

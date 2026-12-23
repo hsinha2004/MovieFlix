@@ -163,8 +163,9 @@ a { color: inherit; text-underline-offset: .2em; }
 .deck-info .facts { justify-content: center; margin-top: 6px; }
 .deck-info .overview { display: none; }
 .deck-info > :first-child { min-height: calc(2 * var(--t-xl) + 2.4rem); }  /* room for a two-line title, so the buttons stay under the thumb */
-.deck-buttons { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; width: 100%; max-width: 400px; margin: 16px auto 0; }
-.deck-buttons .btn { min-width: 56px; min-height: 56px; padding: 0 4px; }
+.deck-buttons { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; max-width: 440px; margin: 16px auto 0; }
+.deck-buttons .btn { flex: 1 1 0; min-width: max-content; min-height: 56px; padding: 0 4px; }  /* very large text wraps instead of being cut */
+.deck-buttons #undoBtn { flex: 0 0 56px; }
 .btn-like { background: var(--like); color: var(--on-like); }
 .btn-like:hover { background: var(--like-hover); }
 .btn-like .icon { fill: currentColor; }

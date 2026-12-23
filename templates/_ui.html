@@ -10,6 +10,8 @@
 {%- elif name == 'undo' %}<path d="M8 5L3.5 9.5 8 14M4 9.5h10.5a5 5 0 0 1 0 10H11"/>
 {%- elif name == 'prev' %}<path d="M15 5l-7 7 7 7"/>
 {%- elif name == 'next' %}<path d="M9 5l7 7-7 7"/>
+{%- elif name == 'pause' %}<path d="M9 6v12M15 6v12"/>
+{%- elif name == 'play' %}<path d="M8 5.5v13l10.5-6.5z"/>
 {%- endif %}</svg>
 {%- endmacro %}
 
@@ -79,10 +81,11 @@
         <div class="deck-buttons">
             <button type="button" class="btn btn-quiet btn-pass" id="passBtn" aria-keyshortcuts="ArrowLeft">{{ icon('pass') }}Pass</button>
             <button type="button" class="btn btn-quiet" id="undoBtn" aria-label="Undo" disabled>{{ icon('undo') }}</button>
+            {% if saves %}<button type="button" class="btn btn-quiet" id="skipBtn">Skip</button>{% endif %}
             <button type="button" class="btn btn-like" id="likeBtn" aria-keyshortcuts="ArrowRight">{{ icon('heart') }}Like</button>
         </div>
         {% if saves %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe') }}">Try again</a></p>{% endif %}
-        <p class="deck-hint">You can also drag the poster, or press the left and right arrow keys.</p>
+        <p class="deck-hint">{% if saves %}Not seen it, or not sure? Skip doesn't change your taste.<br>{% endif %}You can also drag the poster, or press the left and right arrow keys.</p>
     </div>
 </div>
 {% endmacro %}

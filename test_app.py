@@ -15,14 +15,30 @@ m.app.config['SESSION_COOKIE_SECURE'] = False  # the test client speaks plain ht
 vec = m.get_movie_vector({'imdbID': 'tmdb_1', 'Genre': 'Science Fiction, Action'})
 assert vec[m.GENRES.index('Sci-Fi')] == 1 and vec[m.GENRES.index('Action')] == 1, vec
 
-# Q updates are per user and read back from the DB
+# Tastes are per user and read back from the DB; an undone like leaves nothing behind
 m.movie_vectors['tmdb_2'] = np.eye(m.VECTOR_LEN)[m.GENRES.index('Horror')]
-m.update_q(1, 'tmdb_2', 1)
-m.update_q(1, 'tmdb_2', 1)
-m.update_q(2, 'tmdb_2', -1)
-assert m.load_user_q_values(1)[0][m.GENRES.index('Horror')] == 2
+m.set_reaction(1, 'tmdb_2', 'like')
+m.set_reaction(2, 'tmdb_2', 'dislike')
+assert m.load_user_q_values(1)[0][m.GENRES.index('Horror')] == 1
 assert m.load_user_q_values(2)[0][m.GENRES.index('Horror')] == -1
 assert m.load_user_q_values(3) == []
+m.set_reaction(1, 'tmdb_2', 'undo'), m.set_reaction(2, 'tmdb_2', 'undo')
+assert m.load_user_q_values(1) == m.load_user_q_values(2) == []
+
+# Tastes saved when there were 12 genres still count, once, and keep their order. Rating again replaces them in full
+old = [0.0] * 15
+old[m.GENRES.index('Action')], old[12], old[13] = 1.0, 0.5, 0.25
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.executemany("INSERT INTO q_table_users VALUES (4, ?, ?)", [('tmdb_6', m.json.dumps(old)), ('tmdb_7', m.json.dumps(old))])
+    conn.execute("INSERT INTO ratings (user_id, imdb_id, rating) VALUES (4, 'tmdb_6', 5)")
+m.init_db(), m.init_db()
+kept = m.load_user_q_values(4)
+assert len(kept) == 2 and kept[0][m.GENRES.index('Action')] == 1 and kept[0][len(m.GENRES):].tolist() == [0.5, 0.25, 0] and kept[0].sum() == 1.75
+assert m.get_favorites(4) == ['tmdb_7', 'tmdb_6']
+m.movie_vectors['tmdb_6'] = np.eye(m.VECTOR_LEN)[m.GENRES.index('War')]
+m.save_taste(4, 'tmdb_6')
+again = np.sum(m.load_user_q_values(4), axis=0)
+assert again[m.GENRES.index('War')] == 1 and again[m.GENRES.index('Action')] == 1 and m.get_favorites(4) == ['tmdb_6', 'tmdb_7']
 
 client = m.app.test_client()
 
@@ -61,6 +77,16 @@ m.fetch_popular_movies = lambda limit=10, exclude_imdb_ids=None: [
 r = client.post('/swipe', data={'imdb_id': 'tmdb_2', 'action': 'like', 'shown': 'tmdb_2,tmdb_3'})
 assert r.json == {'success': True, 'movies': [{'imdb_id': 'tmdb_4'}]} and horror(8) == 1, r.json
 
+# Skip changes no taste and stays out of Discover, but Home may still suggest the movie. Undo and a later like both work
+react('undo')
+r = react('skip', '/swipe')
+assert r.status_code == 200 and {x['imdb_id'] for x in r.json['movies']} == {'tmdb_3', 'tmdb_4'}, r.json
+assert m.load_user_q_values(8) == [] and m.get_seen_ids(8) == set() and m.get_seen_ids(8, skipped=True) == {'tmdb_2'}
+react('undo')
+assert m.get_seen_ids(8, skipped=True) == set()
+react('skip', '/swipe'), react('like')
+assert horror(8) == 1 and m.get_seen_ids(8) == {'tmdb_2'}
+
 # A changed rating replaces the old one, and the movie page remembers it
 m.movie_cache['tmdb_2'] = {'Title': 'Test', 'Runtime': 136, 'imdbRating': 8.268, 'Language': 'en'}
 m.get_streaming_providers = lambda *a, **k: []
@@ -87,9 +113,14 @@ movie = {**fmt, 'backdrop': '/b.jpg', 'overview': 'Plot'}
 with client.session_transaction() as s:
     s['user_id'] = 12
 real_home = m.build_home_sections
-m.build_home_sections = lambda: [{'title': 'More picks for you', 'movies': [movie, {**movie, 'title': 'Second'}], 'personal': True}]
+m.build_home_sections = lambda: [{'title': 'Top picks for you', 'personal': True, 'movies': [
+    {**movie, 'title': 'No still', 'backdrop': ''}, *({**movie, 'title': f'Film {n}'} for n in range(7))]}]
 home = client.get('/').text
-assert 'Picked for you' in home and home.count('<h3>') == 1 and '<h3>Second' in home   # the top pick is not repeated in its row
+assert home.count('<article class="pick') == 5 and home.count('class="pick on"') == 1 and home.count('Picked for you') == 5
+assert [t for t in ('No still', *(f'Film {n}' for n in range(7))) if f'<h3>{t}' in home] == ['No still', 'Film 5', 'Film 6']   # slides are not repeated in the row
+m.build_home_sections = lambda: [{'title': 'Highest rated', 'movies': [movie]}]
+home = client.get('/').text
+assert home.count('<article class="pick') == 1 and 'class="slide-dot"' not in home   # one movie needs no controls
 m.build_home_sections = lambda: []
 assert "can't load movies" in client.get('/').text.replace('&#39;', "'")
 assert client.get('/search').status_code == 200
@@ -166,8 +197,8 @@ for handler in logging.getLogger().handlers:
 # Disliking many 8/10 films must not push good films below bad ones
 i = m.GENRES.index
 for n in range(10):
-    m.movie_vectors[f'tmdb_9{n}'] = np.concatenate([np.eye(12)[i('Drama')], [0.8, 1, 0]])
-    m.update_q(11, f'tmdb_9{n}', -1)
+    m.movie_vectors[f'tmdb_9{n}'] = np.concatenate([np.eye(len(m.GENRES))[i('Drama')], [0.8, 1, 0]])
+    m.set_reaction(11, f'tmdb_9{n}', 'dislike')
 pref = np.sum(m.load_user_q_values(11), axis=0)
 ranked = [mv['title'] for _, mv in m._score_candidates([
     {'imdb_id': 'tmdb_21', 'title': 'bad comedy', 'Genre': 'Comedy', 'vote_average': 5.0, 'release_date': '2010-01-01'},
@@ -181,7 +212,7 @@ def no_details(imdb_id):
     raise AssertionError('asked TMDB for details')
 m.get_movie_details = no_details
 m.format_movie({'imdb_id': 'tmdb_31', 'title': 'T', 'poster_path': '/x.jpg', 'genre_ids': [878], 'vote_average': 8, 'release_date': '2020-01-01'})
-assert m.movie_vectors['tmdb_31'][i('Sci-Fi')] == 1 and m.movie_vectors['tmdb_31'][12] == 0.8
+assert m.movie_vectors['tmdb_31'][i('Sci-Fi')] == 1 and m.movie_vectors['tmdb_31'][len(m.GENRES)] == 0.8
 
 # One failed TMDB call is a hiccup. After two in a row TMDB is left alone, then tried again after the pause
 class Answer:
@@ -248,8 +279,33 @@ m._fetch_section = lambda *a: []
 with m.app.test_request_context('/'):
     m.session['user_id'] = 15
     sections = m.build_home_sections()
-assert [(s['title'], len(s['movies'])) for s in sections] == [('More picks for you', 12), ('Because you liked Fav', 8)], sections
-assert {mv['id'] for s in sections for mv in s['movies']} == set(range(500, 520))
+assert [(s['title'], len(s['movies'])) for s in sections] == [('Top picks for you', 17)], sections
+assert {mv['id'] for s in sections for mv in s['movies']} <= set(range(500, 520))
+
+# Home's order: your picks, what is like your favorites, trending, then genres. Everyone gets genre rows
+near += [{'id': n, 'title': str(n), 'poster': '/x.jpg', 'genre_ids': [878]} for n in range(520, 530)]
+fresh = iter(range(600, 999))
+m._fetch_section = lambda *a: [{**movie, 'imdb_id': f'tmdb_{next(fresh)}'} for _ in range(4)]
+def titles(user_id):
+    m.recommendations_cache.clear()
+    with m.app.test_request_context('/'):
+        m.session['user_id'] = user_id
+        return [s['title'] for s in m.build_home_sections()]
+assert titles(15)[:4] == ['Top picks for you', 'Because you liked Fav', 'Trending this week', 'Popular in Sci-Fi'], titles(15)
+assert titles(15) == titles(15) and 'Popular in Horror' not in titles(15)   # tmdb_2 is horror and got one star
+new = titles(99)
+assert new[0] == 'Trending this week' and new[-1] == 'Highest rated' and sum(t.startswith('Popular in') for t in new) == m.GENRE_ROWS, new
+taste = [('Sci-Fi', 2), ('Drama', 1), *((g, 0) for g in m.GENRES[:5]), *((g, 0) for g in m.GENRES[12:]), ('Horror', -1)]
+days = [m.pick_home_genres(taste, day) for day in range(20)]
+assert all(d[:2] == ['Sci-Fi', 'Drama'] and 'Horror' not in d for d in days) and len({tuple(d) for d in days}) > 1
+
+# Lists are asked for once an hour. When TMDB is down an old list is used, and a failure is never remembered
+asked = []
+m.tmdb_get = lambda path, **params: asked.append(params) or (None if len(asked) == 2 else {'results': len(asked)})
+m.tmdb_cache.clear()
+assert m.tmdb_cached('/x', page=1) == m.tmdb_cached('/x', page=1) == {'results': 1} and len(asked) == 1
+m.tmdb_cache = {key: (answer, when - 3601) for key, (answer, when) in m.tmdb_cache.items()}
+assert m.tmdb_cached('/x', page=1) == {'results': 1} and m.tmdb_cached('/x', page=1) == {'results': 3} and len(asked) == 3
 excluded = []
 m.get_swipe_movies = lambda exclude, count=5: excluded.extend(exclude) or []
 client.get('/swipe')

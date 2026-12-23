@@ -56,13 +56,14 @@ function moveTaste(genres, by) {
     if (tasteRows.length) drawTaste();
 }
 function reactionText(action, title, genres) {
+    if (action === 'skip') return `Skipped ${title}. Your taste stays the same.`;
     const names = genres.slice(0, 2).join(' and ');
     return `${action === 'like' ? 'Liked' : 'Passed on'} ${title}.` + (names && ` ${action === 'like' ? 'More' : 'Less'} ${names}.`);
 }
 if (tasteRows.length) drawTaste();
 
 /* ---------- Like and Pass under a poster. Pressing the lit button again undoes it ---------- */
-const WEIGHT = { like: 1, dislike: -1 };
+const WEIGHT = { like: 1, dislike: -1, skip: 0 };
 $$('.reactions').forEach(form => form.addEventListener('submit', async e => {
     e.preventDefault();
     if (form.dataset.saving) return;
@@ -138,13 +139,43 @@ $$('.row').forEach(section => {
     });
 });
 
-$$('.card .poster, .deck-end img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
+/* ---------- The slideshow on Home. The line filling up under the current movie is its clock ---------- */
+const slideBar = $('.slide-bar'), stills = $$('.still'), picks = $$('.pick');
+const slideNow = () => picks.findIndex(el => el.classList.contains('on'));
+function showSlide(to, byHand = true) {
+    const now = slideNow(), next = (to + picks.length) % picks.length;
+    if (next === now) return;
+    $('.picks').ariaLive = byHand ? 'polite' : 'off';   // screen readers hear a change they asked for, not every turn
+    stills[next].hidden = stills[(next + 1) % stills.length].hidden = false;   // the one after loads ahead of time
+    [stills, picks, $$('.slide-dot')].forEach(list => list.forEach((el, i) => {
+        el.classList.toggle('on', i === next);
+        if (el.ariaCurrent) el.ariaCurrent = String(i === next);
+    }));
+    enter(stills[next], { opacity: 0 }, 600);
+    enter(picks[next], { transform: `translateX(${to > now ? 32 : -32}px)` }, 600);
+}
+if (slideBar) {
+    stills[1].hidden = false;
+    slideBar.addEventListener('animationend', () => showSlide(slideNow() + 1, false));
+    $$('.slide-dot').forEach((dot, i) => dot.addEventListener('click', () => showSlide(i)));
+    $$('.slide-turn').forEach(b => b.addEventListener('click', () => showSlide(slideNow() + +b.dataset.dir)));
+    const pause = $('.slide-pause');
+    pause.addEventListener('click', () => pause.ariaLabel = slideBar.classList.toggle('stopped') ? 'Play slideshow' : 'Pause slideshow');
+    let startX = null;
+    $('.stills').addEventListener('pointerdown', e => startX = e.pointerType === 'mouse' || !e.isPrimary ? null : e.clientX);
+    $('.stills').addEventListener('pointerup', e => {
+        const x = startX === null ? 0 : e.clientX - startX;
+        if (Math.abs(x) > 40) showSlide(slideNow() - Math.sign(x));
+    });
+}
+
+$$('.card .poster, .deck-end img, .still img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
 
 // The picture that was clicked carries over to the movie page, and back to its place on Back
 function carry(link) {
     const card = link?.closest('.card'), top = link?.closest('.still, .pick');
     $$('.card .poster').forEach(img => img.style.viewTransitionName = card?.contains(img) ? 'poster' : '');
-    $$('.still img').forEach(img => img.style.viewTransitionName = top ? 'still' : '');
+    $$('.still img').forEach(img => img.style.viewTransitionName = top && img.closest('.on') ? 'still' : '');
 }
 document.addEventListener('click', e => {
     const link = e.target.closest('a');
@@ -165,14 +196,16 @@ addEventListener('pagereveal', ({ viewTransition: change }) => {
 
     const trip = window.navigation?.activation;
     if (trip?.navigationType !== 'traverse' || !trip.from?.url) return;
-    carry($$('.card-link, .still').find(a => a.pathname === new URL(trip.from.url).pathname));
+    const link = $$('.card-link, .still').find(a => a.pathname === new URL(trip.from.url).pathname);
+    if (stills.includes(link)) showSlide(stills.indexOf(link));
+    carry(link);
 });
 
 /* ---------- The deck (Discover, and the try-it version on the landing page) ---------- */
 const deck = $('.deck');
 if (deck) {
     const card = $('.deck-card', deck), behind = $('.deck-next', deck), note = $('.taste-note');
-    const likeBtn = $('#likeBtn'), passBtn = $('#passBtn'), undoBtn = $('#undoBtn');
+    const likeBtn = $('#likeBtn'), passBtn = $('#passBtn'), undoBtn = $('#undoBtn'), skipBtn = $('#skipBtn');   // no Skip on the landing page
     const { swipeUrl, undoUrl } = deck.dataset;     // empty on the landing page: nothing is saved there
     const save = (url, fields) => url ? postForm(url, fields) : Promise.resolve({ movies: [] });
 
@@ -210,7 +243,7 @@ if (deck) {
     function showMovie(movie) {
         current = movie || null;
         if (!current && swipeUrl) rest($('h2', deck));
-        likeBtn.disabled = passBtn.disabled = !current;
+        [likeBtn, passBtn, skipBtn].forEach(b => { if (b) b.disabled = !current; });
         deck.classList.toggle('waiting', !current);
         const set = (selector, text) => $(selector, deck).textContent = text;
         const ended = !swipeUrl && !current;
@@ -246,9 +279,9 @@ if (deck) {
         ghost.setAttribute('aria-hidden', 'true');
         ghost.classList.add('leaving');
         ghost.style.setProperty('--dir', by);
-        ghost.style.setProperty('--y', `${new DOMMatrix(card.style.transform).f}px`);
+        ghost.style.setProperty('--y', by ? `${new DOMMatrix(card.style.transform).f}px` : '-30%');   // a skipped card lifts off, to neither side
         ghost.style.setProperty('--fly', `${Math.max(160, Math.min(card.offsetWidth / Math.max(0, speed * by), 340))}ms`);   // leaves at the speed of the hand
-        $(by > 0 ? '.stamp-like' : '.stamp-pass', ghost).style.opacity = 1;
+        if (by) $(by > 0 ? '.stamp-like' : '.stamp-pass', ghost).style.opacity = 1;
         ghost.addEventListener('animationend', () => ghost.remove());
         card.after(ghost);
         card.style.transition = 'none';
@@ -294,7 +327,7 @@ if (deck) {
             moveCard(0, 0);
             showMovie(movie);
             const by = WEIGHT[action];
-            enter(top, { transform: `translateX(${by * 130}%) rotate(${by * 24}deg)`, opacity: 0 }, 420);   // back from the side it left
+            enter(top, { transform: by ? `translateX(${by * 130}%) rotate(${by * 24}deg)` : 'translateY(-30%)', opacity: 0 }, 420);   // back from the side it left
             enter(behind, { transform: 'none', filter: 'none' }, 420);
             note.textContent = `Undone. ${movie.title} is back.`;
         } catch (err) {
@@ -306,6 +339,7 @@ if (deck) {
 
     likeBtn.addEventListener('click', () => judge('like'));
     passBtn.addEventListener('click', () => judge('dislike'));
+    skipBtn?.addEventListener('click', () => judge('skip'));
     undoBtn.addEventListener('click', undo);
     document.addEventListener('keydown', e => {
         // repeat: a held key must not judge a whole queue. Alt or Cmd with an arrow is the browser's Back
