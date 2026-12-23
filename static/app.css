@@ -129,9 +129,9 @@ a { color: inherit; text-underline-offset: .2em; }
 .reactions { display: flex; gap: 4px; margin: 0; }
 .card .reactions { margin: auto 0 0 -12px; }  /* lined up along a row, whatever the title length */
 @media (hover: hover) and (min-width: 48em) {  /* with a mouse the buttons fit on the year line; touch and large text keep 44 px */
-    .card .facts { min-height: 1.55em; }
+    .card .facts { min-height: 1.55em; margin-top: 8px; padding-right: 70px; }  /* room above and beside, so the buttons never cover the title or the rating */
     .card .reactions { align-self: flex-end; gap: 0; margin: -27px -10px 0 0; }
-    .card .react { min-width: 40px; min-height: 32px; }
+    .card .react { min-width: 40px; min-height: 32px; outline-offset: 0; }
     .card .poster { transition: transform .35s var(--ease); transform-origin: 50% 100%; }
     .card-link:hover .poster { transform: scale(1.04); }
 }
