@@ -5,7 +5,7 @@
     <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests what to watch next.">
     <style>
         .landing { display: grid; gap: 24px clamp(40px, 7vw, 112px); padding: 12px var(--gutter) 40px; }
-        .landing h1 { font-size: clamp(2.5rem, 7vw, 6rem); line-height: .95; }
+        .landing h1 { font-size: clamp(2.5rem, 6.8vw, 6rem); line-height: .95; }
         .landing .taste { --rows: 4; }
         .landing .lead { margin-top: 14px; font-size: var(--t-lg); line-height: 1.4; color: var(--ink-2); max-width: 36ch; }
         .landing .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
@@ -15,6 +15,8 @@
         .landing:has(.deck.ended) .join { visibility: hidden; }
         .deck-end { display: grid; gap: 14px; justify-items: start; align-content: center; }
         .deck-end[hidden] { display: none; }
+        .deck-end img { aspect-ratio: 16 / 9; }
+        .deck-end h2 { margin-top: 10px; font-size: var(--t-2xl); }
         @media (max-width: 899px) {
             .landing .lead { font-size: var(--t-base); }
             .landing .deck { --deck-w: clamp(150px, calc((100dvh - 440px) * 2 / 3), 300px); }
@@ -24,7 +26,10 @@
             .landing { grid-template: auto auto 1fr / minmax(0, 1fr) minmax(340px, 400px); align-items: start; padding-top: 24px; }
             .landing > .intro { padding-top: 24px; }
             .landing > .try { grid-area: 1 / 2 / -1 / 2; }
-            .landing .taste { max-width: 440px; }
+            .landing > :not(.try) { grid-column: 1; }
+            .landing .lead { margin-top: 24px; }
+            .landing .taste { margin-top: 28px; max-width: 440px; }
+            .landing .join { align-self: end; }
         }
     </style>
 {% endblock %}
@@ -38,8 +43,10 @@
         <div class="try">
             {{ deck(movies, saves=false) }}
             <div class="deck-end" hidden>
+                {% set still = movies|selectattr('backdrop')|list|last %}
+                {% if still %}<img src="https://image.tmdb.org/t/p/w780{{ still.backdrop }}" alt="" loading="lazy">{% endif %}
                 <h2>That's how it works</h2>
-                <p>With an account, your likes are saved and MovieFlix picks movies to match them.</p>
+                <p>Nothing you try here is saved. With an account, your likes are saved and MovieFlix picks movies to match them.</p>
                 <a class="btn" href="{{ url_for('register') }}">Create account</a>
             </div>
         </div>

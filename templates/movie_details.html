@@ -5,7 +5,7 @@
 {% block head %}
     <style>
         .movie-still { height: clamp(200px, 56vw, min(56dvh, 560px)); background: var(--hair); }
-        .movie-still img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+        .movie-still img { view-transition-name: still; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
         .movie { display: grid; grid-template-columns: clamp(112px, 24vw, 300px) minmax(0, 1fr); gap: 0 clamp(16px, 4vw, 56px); padding: 0 var(--gutter) 56px; }
         .movie-poster { grid-row: 1 / span 2; position: relative; margin-top: clamp(-160px, -14vw, -56px); }
         .movie-poster .poster { view-transition-name: poster; }
@@ -17,6 +17,7 @@
         .back:hover { text-decoration: underline; }
         .movie-body { display: grid; gap: 28px; margin-top: 20px; max-width: 65ch; }
         .movie-body h2 { margin-bottom: 12px; }
+        .movie-body .reason + p { margin-top: -16px; }
         .reason { font-weight: 650; }
         .people { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
         .people dt { color: var(--ink-2); }
@@ -42,6 +43,11 @@
             .movie-head h1 { font-size: 2rem; }
             .movie-body { grid-column: 1 / -1; }
         }
+        @media (min-width: 768px) {
+            .movie-body { max-width: 44rem; }
+            .movie-body > p:not(.reason) { font-size: var(--t-lg); line-height: 1.45; }
+        }
+        @media (min-width: 768px) and (min-height: 640px) { .movie-poster { position: sticky; top: 88px; align-self: start; } }
         @media (prefers-color-scheme: dark) {
             .stars label:has(input:checked) .icon, .stars label:has(~ label input:checked) .icon,
             .stars label:hover .icon, .stars label:has(~ label:hover) .icon { stroke: var(--like); }
@@ -102,7 +108,7 @@
     <script>
         // "en" becomes "English"; unknown codes stay as they are
         try { language.textContent = new Intl.DisplayNames(['en'], { type: 'language' }).of(language.textContent); } catch (e) {}
-        // Back to the page you came from, with its scroll position. Straight after rating, the link goes Home instead
+        // Back to the page you came from, with its scroll position.
         back.addEventListener('click', e => {
             const from = document.referrer && new URL(document.referrer);
             if (from && from.origin === location.origin && from.pathname !== location.pathname) { e.preventDefault(); history.back(); }

@@ -1,19 +1,41 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// Plays an element in from another look. Its real style never changes, so nothing stays hidden if this is cut short
+function enter(el, from, ms) {
+    el.animate([{ offset: 0, ...(calm.matches ? { opacity: from.opacity ?? 1 } : from) }],
+        { duration: calm.matches ? 150 : ms, easing: 'cubic-bezier(.16, 1, .3, 1)' });   // --ease
+}
+
 let toastTimer;
 function toast(text) {
+    const el = $('#toast');
     clearTimeout(toastTimer);
-    $('#toast').textContent = text;
-    toastTimer = setTimeout(() => $('#toast').textContent = '', 5000);
+    el.textContent = text;
+    el.classList.add('on');
+    toastTimer = setTimeout(() => {
+        el.classList.remove('on');
+        toastTimer = setTimeout(() => el.textContent = '', 200);   // emptied after the fade, not before it
+    }, 5000);
 }
 
 // keepalive: a like still saves if the visitor leaves the page straight away
 async function postForm(url, fields) {
     const r = await fetch(url, { method: 'POST', keepalive: true, headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: new URLSearchParams(fields) });
+    if (r.redirected) location.href = r.url;   // signed out in another tab
     if (!r.ok || r.redirected) throw new Error(`${url} returned ${r.status}`);
     return r.json();
 }
+
+// A form that loads a new page is sent once; coming back, or 8 s without an answer, wakes its button
+document.addEventListener('submit', e => {
+    if (e.defaultPrevented || e.target.method !== 'post') return;
+    const btn = $('button', e.target);
+    btn.disabled = true;
+    setTimeout(() => btn.disabled = false, 8000);
+});
+addEventListener('pageshow', () => $$('form > button').forEach(b => b.disabled = false));
 
 /* ---------- Your taste ---------- */
 const tasteRows = $$('.taste-list li').map(el => ({ el, genre: el.dataset.genre, score: +el.dataset.score }));
@@ -49,18 +71,40 @@ $$('.reactions').forEach(form => form.addEventListener('submit', async e => {
     const lit = $('[aria-pressed="true"]', form), undo = btn === lit;
     const light = on => $$('.react', form).forEach(b => b.ariaPressed = String(b === on));
     const by = (undo ? 0 : WEIGHT[btn.value]) - (lit ? WEIGHT[lit.value] : 0);
+    const hint = () => $('.taste-note').style.visibility = tasteRows.some(row => row.score > 0) ? 'hidden' : '';   // "Nothing here yet" goes, its space stays
     light(undo ? null : btn);   // at once; put back below if the save fails
     moveTaste(genres, by);
+    hint();
     try {
         await postForm(form.getAttribute('action'), { imdb_id: form.imdb_id.value, action: undo ? 'undo' : btn.value });
         toast(undo ? `Undone. ${title} no longer counts.` : reactionText(btn.value, title, genres));
     } catch (err) {
         light(lit);
         moveTaste(genres, -by);
+        hint();
         toast("That didn't save. Reload the page and try again.");
     }
     delete form.dataset.saving;
 }));
+
+/* ---------- Star rating: saved without leaving the page. The page the server answers with holds its message ---------- */
+const rate = $('.rate');
+let rated = Promise.resolve();   // one after the other, so a changed rating is never dropped
+if (rate) rate.addEventListener('submit', e => {
+    e.preventDefault();
+    const body = new FormData(rate);
+    rated = rated.then(async () => {
+        try {
+            const r = await fetch(rate.action, { method: 'POST', body });
+            const flash = $('.flash', new DOMParser().parseFromString(await r.text(), 'text/html'));
+            if (!flash && r.redirected) return location.href = r.url;   // signed out in another tab
+            if (flash.matches('.success')) $('legend', rate).textContent = 'Your rating';
+            toast(flash.textContent);
+        } catch (err) {
+            toast("We couldn't save your rating. Reload the page and try again.");
+        }
+    });
+});
 
 /* ---------- Rows of posters ---------- */
 $$('.row').forEach(section => {
@@ -69,9 +113,19 @@ $$('.row').forEach(section => {
         arrows[0].disabled = row.scrollLeft < 1;
         arrows[1].disabled = row.scrollLeft + row.clientWidth > row.scrollWidth - 1;
     };
-    arrows.forEach(a => a.addEventListener('click', () => row.scrollBy({ left: a.dataset.dir * row.clientWidth * 0.8 })));
-    row.addEventListener('scroll', update, { passive: true });
+    let target = null, settled;   // where the row is heading, so quick presses add up
+    arrows.forEach(a => a.addEventListener('click', () => {
+        target = Math.max(0, Math.min((target ?? row.scrollLeft) + a.dataset.dir * row.clientWidth * 0.8, row.scrollWidth - row.clientWidth));
+        row.scrollTo({ left: target });
+    }));
+    row.addEventListener('scroll', () => {
+        update();
+        clearTimeout(settled);
+        settled = setTimeout(() => target = null, 150);
+    }, { passive: true });
     addEventListener('resize', update);
+    // On Back the browser forgets how far a row was scrolled; the click that left the page noted it
+    if (history.state?.row === $('h2', section).textContent) row.scrollTo({ left: history.state.left, behavior: 'instant' });
     update();
 
     // One Tab stop per row; the arrow keys move inside it
@@ -84,10 +138,34 @@ $$('.row').forEach(section => {
     });
 });
 
-// The clicked poster is the one that grows into the movie page
+$$('.card .poster, .deck-end img').filter(img => !img.complete).forEach(img => img.addEventListener('load', () => enter(img, { opacity: .2 }, 250), { once: true }));
+
+// The picture that was clicked carries over to the movie page, and back to its place on Back
+function carry(link) {
+    const card = link?.closest('.card'), top = link?.closest('.still, .pick');
+    $$('.card .poster').forEach(img => img.style.viewTransitionName = card?.contains(img) ? 'poster' : '');
+    $$('.still img').forEach(img => img.style.viewTransitionName = top ? 'still' : '');
+}
 document.addEventListener('click', e => {
-    const link = e.target.closest('.card-link');
-    if (link) $$('.poster').forEach(p => p.style.viewTransitionName = link.contains(p) ? 'poster' : '');
+    const link = e.target.closest('a');
+    if (!link) return;
+    const row = link.closest('.row');
+    history.replaceState(row && { row: $('h2', row).textContent, left: $('.row-posters', row).scrollLeft }, '');
+    carry(link);
+});
+addEventListener('pagereveal', ({ viewTransition: change }) => {
+    if (!change) return;
+    // While pages change the browser swallows clicks: a press ends the animation and a plain click is passed on
+    const press = ({ pointerType, button, ctrlKey, metaKey, shiftKey }) => {
+        change.skipTransition();
+        if (pointerType === 'mouse' && !(button || ctrlKey || metaKey || shiftKey)) addEventListener('pointerup', e => document.elementFromPoint(e.clientX, e.clientY)?.closest('a, button')?.click(), { once: true });
+    };
+    addEventListener('pointerdown', press, { once: true });
+    change.finished.finally(() => removeEventListener('pointerdown', press));
+
+    const trip = window.navigation?.activation;
+    if (trip?.navigationType !== 'traverse' || !trip.from?.url) return;
+    carry($$('.card-link, .still').find(a => a.pathname === new URL(trip.from.url).pathname));
 });
 
 /* ---------- The deck (Discover, and the try-it version on the landing page) ---------- */
@@ -103,22 +181,46 @@ if (deck) {
     const queue = JSON.parse($('#deck-movies').textContent);   // cards waiting behind the current one
     const shown = new Set(queue.map(m => m.imdb_id));
 
+    const files = movie => `${movie.poster} 342w, ${movie.poster.replace('/w342/', '/w500/')} 500w`;
+    const ready = new Set();
+    function preload(movie) {
+        const img = new Image();
+        img.onload = () => ready.add(movie.imdb_id);
+        img.fetchPriority = 'low';
+        img.sizes = '340px';
+        img.srcset = files(movie);
+    }
+    queue.forEach(preload);
+
     function setPoster(img, movie) {
         img.style.visibility = movie ? '' : 'hidden';
         if (!movie || img.dataset.id === movie.imdb_id) return;
         img.dataset.id = movie.imdb_id;
         img.onerror = () => { img.onerror = null; img.srcset = ''; img.src = '/static/no-poster.svg'; };
-        img.srcset = `${movie.poster} 342w, ${movie.poster.replace('/w342/', '/w500/')} 500w`;
+        // Not here yet: an empty frame, never the last movie's poster under this title
+        img.style.objectPosition = ready.has(movie.imdb_id) ? '' : '-999px';
+        img.onload = () => { if (img.style.objectPosition) { img.style.objectPosition = ''; enter(img, { opacity: .2 }, 250); } };
+        img.srcset = files(movie);
         img.src = movie.poster;
     }
 
+    // Keyboard focus moves on when its button is about to be hidden or switched off
+    const rest = el => { if (deck.contains(document.activeElement)) { el.tabIndex = -1; el.focus({ preventScroll: true }); } };
+
     function showMovie(movie) {
         current = movie || null;
+        if (!current && swipeUrl) rest($('h2', deck));
         likeBtn.disabled = passBtn.disabled = !current;
         deck.classList.toggle('waiting', !current);
         const set = (selector, text) => $(selector, deck).textContent = text;
         const ended = !swipeUrl && !current;
-        if ($('.deck-end')) { $('.deck-end').hidden = !ended; deck.classList.toggle('ended', ended); }
+        if ($('.deck-end')) {
+            $('.deck-end').hidden = !ended;
+            if (queue.length < 2) $('.deck-end img')?.setAttribute('loading', 'eager');   // in time for the end, and only for those who get there
+            if (ended) rest($('.deck-end h2'));
+            deck.classList.toggle('ended', ended);
+        }
+        if (swipeUrl) $('.deck-retry', deck).hidden = !!current || saving > 0;
         set('h2', current ? current.title : saving ? 'Finding more movies' : "We can't load more movies right now. Try again in a few minutes.");
         set('.year', current && current.year !== 'N/A' ? current.year : '');
         set('.rating output', current && current.rating !== 'N/A' ? current.rating : '');
@@ -128,7 +230,14 @@ if (deck) {
         setPoster(behind, queue[0]);
     }
 
-    async function judge(action) {
+    // On the picture, not the card: the card's own transform belongs to the drag
+    const top = $('.poster', card);
+    function deal() {
+        const { transform, filter } = getComputedStyle(behind);
+        enter(top, { transform, filter }, 420);
+    }
+
+    async function judge(action, speed = 0) {
         if (!current) return;
         const movie = current, by = WEIGHT[action];
 
@@ -137,6 +246,8 @@ if (deck) {
         ghost.setAttribute('aria-hidden', 'true');
         ghost.classList.add('leaving');
         ghost.style.setProperty('--dir', by);
+        ghost.style.setProperty('--y', `${new DOMMatrix(card.style.transform).f}px`);
+        ghost.style.setProperty('--fly', `${Math.max(160, Math.min(card.offsetWidth / Math.max(0, speed * by), 340))}ms`);   // leaves at the speed of the hand
         $(by > 0 ? '.stamp-like' : '.stamp-pass', ghost).style.opacity = 1;
         ghost.addEventListener('animationend', () => ghost.remove());
         card.after(ghost);
@@ -150,11 +261,11 @@ if (deck) {
         moveTaste(movie.genres, by);
         note.textContent = reactionText(action, movie.title, movie.genres);
         showMovie(queue.shift());
+        deal();
         try {
             for (const m of (await saved).movies) {
-                if (queue.length < 5 && !shown.has(m.imdb_id)) { shown.add(m.imdb_id); queue.push(m); }
+                if (queue.length < 5 && !shown.has(m.imdb_id)) { shown.add(m.imdb_id); queue.push(m); preload(m); }
             }
-            setPoster(behind, queue[0]);
         } catch (err) {
             queue.unshift(movie);
             moveTaste(movie.genres, -by);
@@ -163,21 +274,32 @@ if (deck) {
             toast(`${movie.title} didn't save, so it will come up again.`);
         }
         saving--;
-        if (!current) showMovie(queue.shift());
+        if (!current) { showMovie(queue.shift()); deal(); }
+        else setPoster(behind, queue[0]);   // also after a failed save, which puts a movie back in front
     }
 
     async function undo() {
         const undoing = last, { movie, action } = undoing;
-        last = null; undoBtn.disabled = true;
+        last = null;
+        rest($('h2', deck));
+        undoBtn.disabled = true;
+        note.textContent = 'Undoing…';
         try { await undoing.saved; } catch (err) { return; }   // never saved: judge() already put it back
         try {
             await save(undoUrl, { imdb_id: movie.imdb_id, action: 'undo' });
             moveTaste(movie.genres, -WEIGHT[action]);
             if (current) queue.unshift(current);
+            start = null;   // let go of a card held right now, or letting go would judge the wrong movie
+            card.style.transition = 'none';
+            moveCard(0, 0);
             showMovie(movie);
+            const by = WEIGHT[action];
+            enter(top, { transform: `translateX(${by * 130}%) rotate(${by * 24}deg)`, opacity: 0 }, 420);   // back from the side it left
+            enter(behind, { transform: 'none', filter: 'none' }, 420);
             note.textContent = `Undone. ${movie.title} is back.`;
         } catch (err) {
             if (!last) { last = undoing; undoBtn.disabled = false; }
+            note.textContent = '';
             toast("Undo didn't save. Try again.");
         }
     }
@@ -186,7 +308,8 @@ if (deck) {
     passBtn.addEventListener('click', () => judge('dislike'));
     undoBtn.addEventListener('click', undo);
     document.addEventListener('keydown', e => {
-        if (e.repeat || e.target.closest('input, textarea, select')) return;   // repeat: a held key must not judge a whole queue
+        // repeat: a held key must not judge a whole queue. Alt or Cmd with an arrow is the browser's Back
+        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input, textarea, select')) return;
         if (e.key === 'ArrowRight') judge('like');
         else if (e.key === 'ArrowLeft') judge('dislike');
     });
@@ -198,21 +321,37 @@ if (deck) {
     }
 
     // Pointer events cover mouse, touch and pen
-    let start = null;
+    let start = null, speed = 0;   // pixels per millisecond
     card.addEventListener('pointerdown', e => {
         if (!e.isPrimary) return endDrag(e);   // a second finger is a pinch, not a swipe
-        if (!current || e.button) return;
-        start = { x: e.clientX, y: e.clientY };
+        if (!current || e.button || visualViewport.scale > 1.01) return;   // zoomed in, a finger looks around
+        const now = new DOMMatrix(getComputedStyle(card).transform);   // caught where it is, even while it springs back
+        start = { x: e.clientX - now.e, y: e.clientY - now.f, lastX: e.clientX, at: e.timeStamp };
+        speed = 0;
         card.setPointerCapture(e.pointerId);
         card.style.transition = 'none';
+        moveCard(now.e, now.f);
     });
-    card.addEventListener('pointermove', e => { if (start) moveCard(e.clientX - start.x, e.clientY - start.y); });
+    card.addEventListener('pointermove', e => {
+        if (!start) return;
+        const ms = e.timeStamp - start.at;
+        if (ms > 0) { speed = (speed + 2 * (e.clientX - start.lastX) / ms) / 3; start.lastX = e.clientX; start.at = e.timeStamp; }
+        const x = e.clientX - start.x;
+        moveCard(x, (e.clientY - start.y) * Math.min(1, Math.abs(x) / 40));   // scrolling the page does not lift the card
+    });
     function endDrag(e) {
         if (!start) return;
         const x = e.type === 'pointerup' ? e.clientX - start.x : 0;
+        if (e.timeStamp - start.at > 80) speed = 0;   // held still before letting go
         start = null;
-        if (Math.abs(x) > 90) judge(x > 0 ? 'like' : 'dislike');
-        else { card.style.transition = 'transform .4s var(--ease)'; moveCard(0, 0); }
+        const flick = Math.abs(x) > 24 && speed * Math.sign(x) > .5;
+        if (Math.abs(x) > 90 || flick) judge(x > 0 ? 'like' : 'dislike', speed);
+        else {
+            const stamps = $$('.stamp', card).map(el => [el, el.style.opacity]);
+            card.style.transition = 'transform .4s var(--ease)';
+            moveCard(0, 0);
+            stamps.forEach(([el, opacity]) => enter(el, { opacity }, 250));
+        }
     }
     card.addEventListener('pointerup', endDrag);
     card.addEventListener('pointercancel', endDrag);

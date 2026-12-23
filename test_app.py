@@ -105,7 +105,7 @@ assert visitor.get('/landing').status_code == 200 and visitor.get('/login').stat
 m.get_movie_details = lambda imdb_id: {}
 assert client.get('/movie/tmdb_0').status_code == 404
 r = m.app.test_client().get('/nope')
-assert r.status_code == 404 and 'Sign in' in r.text and 'Log out' not in r.text
+assert r.status_code == 404 and 'Sign in' in r.text and 'Sign out' not in r.text
 
 # A failed login keeps the username
 assert 'value="harsh"' in m.app.test_client().post('/login', data={'username': 'harsh', 'password': 'wrong'}).text
@@ -173,7 +173,7 @@ ranked = [mv['title'] for _, mv in m._score_candidates([
     {'imdb_id': 'tmdb_21', 'title': 'bad comedy', 'Genre': 'Comedy', 'vote_average': 5.0, 'release_date': '2010-01-01'},
     {'imdb_id': 'tmdb_22', 'title': 'good drama', 'Genre': 'Drama', 'vote_average': 9.0, 'release_date': '2010-01-01'},
     {'imdb_id': 'tmdb_23', 'title': 'good comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2010-01-01'},
-    {'imdb_id': 'tmdb_24', 'title': 'good new comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2025-01-01'}], pref, [])]
+    {'imdb_id': 'tmdb_24', 'title': 'good new comedy', 'Genre': 'Comedy', 'vote_average': 9.0, 'release_date': '2025-01-01'}], pref)]
 assert ranked == ['good new comedy', 'good comedy', 'bad comedy', 'good drama'], ranked
 
 # List results carry enough to score a movie: no extra TMDB call per movie, and none when it is liked
@@ -227,6 +227,34 @@ assert react('like', movie='tmdb_404').status_code == 503
 assert client.post('/rate', data={'imdb_id': 'tmdb_404', 'rating': '5'}).status_code == 302 and rows() == [0, 0, 0], rows()
 assert react('like', movie='tmdb_31').status_code == 200 and rows() == [1, 0, 1]
 
+# Favorites are the newest likes and 4-5 star ratings; an undone like and a low rating are not
+with client.session_transaction() as s:
+    s['user_id'] = 14
+react('like', movie='tmdb_2'), react('like', movie='tmdb_31')
+assert m.get_favorites(14) == ['tmdb_31', 'tmdb_2']
+react('undo', movie='tmdb_31')
+assert m.get_favorites(14) == ['tmdb_2']
+
+# A favorite brings its own row. Rated movies never come back, on Home or in Discover, and no movie shows twice
+with client.session_transaction() as s:
+    s['user_id'] = 15
+m.get_movie_details = lambda imdb_id: {'Title': 'T'}
+client.post('/rate', data={'imdb_id': 'tmdb_31', 'rating': '5'})
+client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '1'})
+assert m.get_favorites(15) == ['tmdb_31'] and m.get_seen_ids(15) == {'tmdb_31', 'tmdb_2'}
+near = [{'id': n, 'title': str(n), 'poster': '/x.jpg', 'genre_ids': [878]} for n in (2, 31, *range(500, 520))]
+m.tmdb_get = lambda path, **params: {'title': 'Fav', 'recommendations': {'results': near}} if path == '/movie/31' else None
+m._fetch_section = lambda *a: []
+with m.app.test_request_context('/'):
+    m.session['user_id'] = 15
+    sections = m.build_home_sections()
+assert [(s['title'], len(s['movies'])) for s in sections] == [('More picks for you', 12), ('Because you liked Fav', 8)], sections
+assert {mv['id'] for s in sections for mv in s['movies']} == set(range(500, 520))
+excluded = []
+m.get_swipe_movies = lambda exclude, count=5: excluded.extend(exclude) or []
+client.get('/swipe')
+assert {'tmdb_2', 'tmdb_31'} <= set(excluded)
+
 # Every response, errors included, refuses to be framed by another site
 for r in (client.get('/search'), client.get('/nope'), client.post('/logout', headers={'Sec-Fetch-Site': 'cross-site'})):
     assert r.headers['X-Frame-Options'] == 'DENY' and "frame-ancestors 'none'" in r.headers['Content-Security-Policy'], r.status_code
@@ -236,5 +264,13 @@ for r in (client.get('/search'), client.get('/nope'), client.post('/logout', hea
 with m.app.test_request_context('/'):
     m.app.preprocess_request()
     assert 'public' not in m.add_cache_headers(Response('x')).headers.get('Cache-Control', '')
+
+# An unexpected error shows our own page, not the server's
+m.app.config['PROPAGATE_EXCEPTIONS'] = False
+def boom():
+    raise RuntimeError('boom')
+m.get_landing_movies = boom
+r = m.app.test_client().get('/landing')
+assert r.status_code == 500 and 'Something went wrong' in r.text
 
 print("ok")

@@ -10,6 +10,7 @@
             .discover .taste-list { grid-column: 1 / -1; order: 1; margin-top: 4px; }
             .discover .taste-list li { font-size: var(--t-sm); }
             .discover .taste-bar { height: 8px; }
+            .discover .taste-note:empty::before { content: '\200b'; }  /* keeps its line, so the first swipe moves nothing */
             .discover .taste-note { min-height: 0; margin: 0; font-size: var(--t-sm); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         }
         @media (max-width: 767px) {
@@ -19,10 +20,11 @@
         }
         @media (max-width: 767px) and (min-height: 780px) {  /* tall phones have room for the plot */
             .discover .deck { --deck-w: clamp(140px, calc((100dvh - 456px) * 2 / 3), 320px); }
-            .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; }
+            .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; min-height: 3.1em; }
         }
         @media (min-width: 768px) {
-            .discover .deck { grid-template-columns: auto minmax(0, 1fr); gap: clamp(40px, 5vw, 72px); align-items: center; justify-items: start; --deck-w: clamp(200px, calc((100dvh - 170px) * 2 / 3), 380px); }
+            .discover .deck { grid-template-columns: auto minmax(0, 1fr); gap: clamp(64px, 5vw, 72px); align-items: center; justify-items: start; --deck-w: clamp(200px, min((100dvh - 170px) * 2 / 3, 40vw), 380px); }
+            .discover .deck-info { align-self: end; }  /* the buttons stay put whatever the title length */
             .discover .deck-info, .discover .deck-info .facts { text-align: left; justify-content: flex-start; }
             .discover .deck-info h2 { font-size: clamp(2rem, 1.2rem + 2.5vw, 3.5rem); -webkit-line-clamp: 3; }
             .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 16px; max-width: 60ch; }

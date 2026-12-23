@@ -466,21 +466,19 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
 recommendations_cache = {}  # user_id -> {'sections', 'timestamp'}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
 
-def _get_seen_and_disliked():
-    seen_ids = set()
-    disliked_titles = []
-    user_id = session.get('user_id', 1)
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            cursor = conn.execute("SELECT imdb_id, action FROM preferences WHERE user_id = ?", (user_id,))
-            for row in cursor.fetchall():
-                seen_ids.add(row[0])
-    except Exception as e:
-        logger.error(f"Error loading preferences: {e}")
-    return seen_ids, disliked_titles
+def get_seen_ids(user_id):
+    """Movies this user liked, passed on or rated. They are never suggested again."""
+    with sqlite3.connect(DB_PATH) as conn:
+        return {row[0] for row in conn.execute("""SELECT imdb_id FROM preferences WHERE user_id = ?
+                                                  UNION SELECT imdb_id FROM ratings WHERE user_id = ?""", (user_id, user_id))}
 
-def _score_candidates(candidates, genre_preference, disliked_titles):
-    stop_words = {'the', 'and', 'of', 'a', 'an', 'in', 'to', 'for', 'is', 'it'}
+def get_favorites(user_id, count=2):
+    """The newest movies this user liked or gave 4 or 5 stars. Every reaction rewrites its row, so rowid is their order."""
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT imdb_id, q_values FROM q_table_users WHERE user_id = ? ORDER BY rowid DESC", (user_id,))
+        return [imdb_id for imdb_id, values in rows if sum(json.loads(values)) > .25][:count]  # an undone like leaves about 0
+
+def _score_candidates(candidates, genre_preference):
     # Genres only: disliking a few well-rated films must not count against every well-rated film.
     # Scaled to at most 1 per genre, so the boosts below keep their weight however much someone has rated.
     taste = genre_preference[:len(GENRES)]
@@ -516,15 +514,6 @@ def _score_candidates(candidates, genre_preference, disliked_titles):
             except (ValueError, TypeError):
                 pass
 
-            # Penalize titles similar to disliked movies
-            current_title = movie.get('title', '').lower()
-            current_words = set(current_title.split())
-            for dt in disliked_titles:
-                common = set(dt.split()) & current_words
-                meaningful = common - stop_words
-                if len(common) >= 2 or len(meaningful) >= 1:
-                    score -= 0.5
-
             scored.append((score, movie))
         except Exception as e:
             logger.error(f"Error scoring movie {movie.get('imdb_id')}: {e}")
@@ -555,24 +544,27 @@ def _get_top_genres(genre_preference, n=3):
 
 GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53}
 
+def _take_movies(found, limit, exclude_ids):
+    """Up to `limit` movies of a TMDB list, ready to show. Skips excluded ids and adds the taken ones to exclude_ids."""
+    results = []
+    for m in found:
+        imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
+        if imdb_id in exclude_ids: continue
+        m['imdbID'] = m['imdb_id'] = imdb_id
+        fmt = format_movie(m)
+        if fmt and fmt.get('poster') != 'N/A':
+            results.append(fmt)
+            exclude_ids.add(imdb_id)
+        if len(results) >= limit: break
+    return results
+
 def _fetch_section(path, params, limit, exclude_ids):
     """Fetch a TMDB movie list, skipping excluded ids; adds shown ids to exclude_ids."""
-    results = []
     try:
-        found = tmdb_get(path, **params)
-        if found:
-            for m in found.get('results', []):
-                imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
-                if imdb_id in exclude_ids: continue
-                m['imdbID'] = m['imdb_id'] = imdb_id
-                fmt = format_movie(m)
-                if fmt and fmt.get('poster') != 'N/A':
-                    results.append(fmt)
-                    exclude_ids.add(imdb_id)
-                if len(results) >= limit: break
+        return _take_movies((tmdb_get(path, **params) or {}).get('results', []), limit, exclude_ids)
     except Exception as e:
         logger.error(f"TMDB {path} failed: {e}")
-    return results
+        return []
 
 def _fetch_genre_section(genre_name, limit=12, exclude_ids=None):
     return _fetch_section('/discover/movie', {'with_genres': GENRE_IDS.get(genre_name, 28), 'sort_by': 'popularity.desc',
@@ -586,9 +578,8 @@ def build_home_sections():
         if cached and current_time - cached['timestamp'] < RECOMMENDATIONS_CACHE_DURATION:
             return cached['sections']
 
-        seen_ids, disliked_titles = _get_seen_and_disliked()
+        all_shown_ids = get_seen_ids(user_id)
         genre_pref = _get_genre_preference()
-        all_shown_ids = set(seen_ids)
         sections = []
 
         trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
@@ -596,22 +587,23 @@ def build_home_sections():
             sections.append({'title': 'Trending this week', 'movies': trending})
 
         if genre_pref is not None:
-            pool = []
-            for m in (tmdb_get("/movie/popular", page=1) or {}).get('results', []):
+            # What TMDB recommends next to this user's newest favorites, plus what is popular now, ranked by their taste
+            similar = []
+            for favorite in get_favorites(user_id):
+                found = tmdb_get(f"/movie/{favorite.removeprefix('tmdb_')}", append_to_response='recommendations')
+                if found:
+                    similar.append((found['title'], found['recommendations']['results']))
+            pool = {}
+            for m in sum((movies for _, movies in similar), (tmdb_get("/movie/popular", page=1) or {}).get('results', [])):
                 m['imdb_id'] = m['imdbID'] = f"tmdb_{m['id']}"
-                if m['imdb_id'] not in all_shown_ids: pool.append(m)
-
-            if pool:
-                scored = _score_candidates(pool, genre_pref, disliked_titles)
-                for_you = []
-                for _, movie in scored:
-                    if len(for_you) >= 12: break
-                    fmt = format_movie(movie)
-                    if fmt and fmt.get('poster') != 'N/A':
-                        for_you.append(fmt)
-                        all_shown_ids.add(fmt['imdb_id'])
-                if for_you:
-                    sections.append({'title': 'More picks for you', 'movies': for_you, 'personal': True})
+                pool[m['imdb_id']] = m
+            for_you = _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], 12, all_shown_ids)
+            if for_you:
+                sections.append({'title': 'More picks for you', 'movies': for_you, 'personal': True})
+            for title, movies in similar:
+                because = _take_movies(movies, 12, all_shown_ids)
+                if len(because) >= 4:
+                    sections.append({'title': f'Because you liked {title}', 'movies': because})
 
             top_genres = _get_top_genres(genre_pref, n=3)
             for genre in top_genres:
@@ -714,6 +706,10 @@ def page_not_found(e):
     return render_template('error.html', title="We couldn't find that page",
                            message="The address may be wrong or the page may have moved."), 404
 
+@app.errorhandler(500)
+def server_error(e):
+    return render_template('error.html', title="Something went wrong", message="Try again in a few minutes."), 500
+
 landing_cache = {'movies': [], 'timestamp': 0}
 app.jinja_env.globals['landing_cache'] = landing_cache  # the sign-in pages show one of its stills
 
@@ -768,7 +764,7 @@ def login():
                 session['user_id'] = user[0]
                 session['username'] = user[2]
                 return redirect(url_for('home'))
-        flash('Invalid username or password', 'error')
+        flash('Invalid username or password.', 'error')
     return render_template('login.html')
 
 @app.route('/register', methods=['GET', 'POST'])
@@ -853,10 +849,8 @@ def swipe():
                 return error
             set_reaction(user_id, imdb_id, action)
 
-        with sqlite3.connect(DB_PATH) as conn:
-            seen = {row[0] for row in conn.execute("SELECT imdb_id FROM preferences WHERE user_id = ?", (user_id,))}
         # 'shown' = cards the browser already holds, some not judged yet
-        movies = get_swipe_movies(seen | set(request.form.get('shown', '').split(',')))
+        movies = get_swipe_movies(get_seen_ids(user_id) | set(request.form.get('shown', '').split(',')))
     except sqlite3.Error as e:
         logger.error(f"Database error in swipe: {e}")
         if request.method == 'POST':

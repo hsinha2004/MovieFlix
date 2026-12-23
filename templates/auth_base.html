@@ -10,12 +10,11 @@
         .auth-form label { display: grid; gap: 6px; font-weight: 650; }
         .auth-form label span { font-weight: 400; font-size: var(--t-sm); color: var(--ink-2); }
         .auth-form .field { font-weight: 400; }
-        .auth-still { display: none; }
+        .auth-still { margin: 0; }
+        .auth-still img { aspect-ratio: 16 / 10; }
+        .auth-still figcaption { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
         @media (min-width: 900px) {
             .auth.with-still { grid-template-columns: 400px minmax(0, 1fr); min-height: calc(100dvh - 150px); }
-            .auth-still { display: block; margin: 0; }
-            .auth-still img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 6px; background: var(--hair); box-shadow: var(--shadow); }
-            .auth-still figcaption { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-2); }
         }
     </style>
 {% endblock %}

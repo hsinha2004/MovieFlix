@@ -9,6 +9,7 @@
         .results-title { margin: 28px 0 16px; overflow-wrap: anywhere; }
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 40vw), 1fr)); gap: 28px 20px; }
         @media (max-width: 767px) { .grid { gap: 20px 14px; } }
+        .trending { margin-top: 48px; }
         .search-help { margin-top: 28px; max-width: 48ch; color: var(--ink-2); }
         .search-help h2 { margin-bottom: 8px; color: var(--ink); overflow-wrap: anywhere; }
     </style>
@@ -37,6 +38,12 @@
         </div>
         {% else %}
         <p class="search-help">Type a movie title. Part of the title is enough.</p>
+        {% endif %}
+        {% if not movies and not failed and landing_cache.movies %}
+        <h2 class="results-title trending">Trending this week</h2>
+        <div class="grid">
+            {% for movie in landing_cache.movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}
+        </div>
         {% endif %}
     </div>
 {% endblock %}

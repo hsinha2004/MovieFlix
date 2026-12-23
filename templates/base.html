@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
     <link href="{{ url_for('static', filename='app.css', v=asset_version) }}" rel="stylesheet">
-    <script src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer></script>
+    <script src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer blocking="render"></script>
     {% block head %}{% endblock %}
 </head>
 {% set here = request.endpoint %}
@@ -30,7 +30,7 @@
             <button aria-label="Search">{{ icon('search') }}</button>
         </form>
         {% endif %}
-        <form action="{{ url_for('logout') }}" method="post"><button class="nav-link">Log out</button></form>
+        <form action="{{ url_for('logout') }}" method="post"><button class="nav-link">Sign out</button></form>
         {% elif here not in ('login', 'register') %}
         <a href="{{ url_for('login') }}" class="nav-link">Sign in</a>
         {% endif %}

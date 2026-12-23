@@ -25,8 +25,8 @@
 {% macro reactions(movie, words=false) %}
 <form class="reactions" action="{{ url_for('feedback') }}" method="post" data-title="{{ movie.title }}" data-genres="{{ movie.genres|tojson|forceescape }}">
     <input type="hidden" name="imdb_id" value="{{ movie.imdb_id }}">
-    <button class="react" name="action" value="like" aria-pressed="false" aria-label="Like {{ movie.title }}">{{ icon('heart') }}{% if words %}Like{% endif %}</button>
     <button class="react" name="action" value="dislike" aria-pressed="false" aria-label="Pass on {{ movie.title }}">{{ icon('pass') }}{% if words %}Pass{% endif %}</button>
+    <button class="react" name="action" value="like" aria-pressed="false" aria-label="Like {{ movie.title }}">{{ icon('heart') }}{% if words %}Like{% endif %}</button>
 </form>
 {% endmacro %}
 
@@ -47,8 +47,9 @@
     <div class="taste-list">
         <p class="visually-hidden" id="taste-text"></p>
         <ul aria-hidden="true">
+            {% set full = [5, taste[0][1]]|max %}
             {% for genre, score in taste %}
-            <li data-genre="{{ genre }}" data-score="{{ score }}">{{ genre }}<span class="taste-bar"></span></li>
+            <li{% if score >= 0 and loop.index <= 5 %} class="on"{% endif %} style="--rank: {{ loop.index0 }}; --fill: {{ [score, 0]|max / full }}" data-genre="{{ genre }}" data-score="{{ score }}">{{ genre }}<span class="taste-bar"></span></li>
             {% endfor %}
         </ul>
     </div>
@@ -80,6 +81,7 @@
             <button type="button" class="btn btn-quiet" id="undoBtn" aria-label="Undo" disabled>{{ icon('undo') }}</button>
             <button type="button" class="btn btn-like" id="likeBtn" aria-keyshortcuts="ArrowRight">{{ icon('heart') }}Like</button>
         </div>
+        {% if saves %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe') }}">Try again</a></p>{% endif %}
         <p class="deck-hint">You can also drag the poster, or press the left and right arrow keys.</p>
     </div>
 </div>
