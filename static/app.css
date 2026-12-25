@@ -100,6 +100,7 @@ a { color: inherit; text-underline-offset: .2em; }
 :root:has(.film) .header { position: absolute; inset: 0 0 auto; z-index: 20; background: none; }
 .logo { font-stretch: 70%; font-weight: 800; font-size: var(--t-xl); line-height: 44px; text-decoration: none; }
 .nav { display: flex; gap: 24px; margin-right: auto; }
+@media (min-width: 768px) and (max-width: 899px) { .header, .nav { gap: 16px; } }  /* leaves the search box room for a word */
 .nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: none; cursor: pointer; }
 .nav-link:hover { text-decoration: underline; }
 @media (min-width: 48em) { .nav-link { white-space: nowrap; } }
@@ -194,9 +195,9 @@ a { color: inherit; text-underline-offset: .2em; }
     :root:has(.has-tabs) { --tabbar: calc(24px + 2.25rem + env(safe-area-inset-bottom, 0px)); }
     .has-tabs .nav, .has-tabs .header-search { display: none; }
     .header { justify-content: space-between; padding-block: 4px; }
-    /* 4.4vw: with very large text the five labels stop growing where they would touch */
-    .tabbar { color-scheme: dark; view-transition-name: tabbar; position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabbar); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--case); border-top: 1px solid var(--hair); }
-    .tabbar a { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: min(var(--t-sm), 4.4vw); white-space: nowrap; font-weight: 600; color: var(--ink-2); text-decoration: none; }
+    /* 4.2vw: with very large text the six labels stop growing where they would touch */
+    .tabbar { color-scheme: dark; view-transition-name: tabbar; position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(6, auto); height: var(--tabbar); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--case); border-top: 1px solid var(--hair); }
+    .tabbar a { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: min(var(--t-sm), 4.2vw); white-space: nowrap; font-weight: 600; color: var(--ink-2); text-decoration: none; }
     .tabbar a:focus-visible { outline-offset: -4px; }
     .tabbar .icon { width: 24px; height: 24px; }
     .tabbar [aria-current] { color: var(--action); }

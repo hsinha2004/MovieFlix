@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% from '_ui.html' import icon, still, facts, reactions, movie_card, taste_bars %}
-{% set things = 'series' if kind == 'tv' else 'movies' %}
-{% block title %}{{ 'Series' if kind == 'tv' else 'Home' }}{% endblock %}
+{% set things = 'series' if show == 'series' else 'movies' %}
+{% block title %}{{ show|capitalize }}{% endblock %}
 {% block head %}
     <style>
         .top { --still-h: min(105vw, 58svh); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 48px; padding: calc(var(--still-h) - 7rem) var(--gutter) 32px; touch-action: pan-y pinch-zoom; }
@@ -80,7 +80,7 @@
     </style>
 {% endblock %}
 {% block content %}
-    <h1 class="visually-hidden">{{ 'Your series' if kind == 'tv' else 'Movies and series for you' }}</h1>
+    <h1 class="visually-hidden">{{ 'Movies and series' if show == 'home' else show|capitalize }} for you</h1>
     {% if sections %}
     <div class="top film">
         <div class="stills">
@@ -105,7 +105,7 @@
             <article class="pick{% if loop.first %} on{% endif %}">
                 <h2><a href="{{ url_for('movie_details', imdb_id=movie.imdb_id) }}">{{ movie.title }}</a></h2>
                 <p class="why">{% if reason %}Picked because you like <span class="together">{{ reason }}</span>{% elif sections[0].personal %}Picked for you{% else %}{{ sections[0].title }}{% endif %}</p>
-                {{ facts(movie, badge=kind == 'movie') }}
+                {{ facts(movie, badge=show == 'home') }}
                 {% if movie.overview %}<p class="overview">{{ movie.overview }}</p>{% endif %}
                 <div class="actions">
                     {{ reactions(movie, words=true) }}
@@ -116,7 +116,7 @@
         </div>
         <div class="panel">
             {{ taste_bars(taste, "Nothing here yet. Like a few {{ things }} and MovieFlix starts to learn what you enjoy.") }}
-            <a class="btn" href="{{ url_for('swipe', show='series' if kind == 'tv' else none) }}">Discover more{{ ' series' if kind == 'tv' }}</a>
+            <a class="btn" href="{{ url_for('swipe', show=show if show != 'home' else none) }}">Discover more{{ ' ' ~ show if show != 'home' }}</a>
         </div>
     </div>
 

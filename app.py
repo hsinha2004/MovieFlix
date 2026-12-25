@@ -605,6 +605,10 @@ def _take_movies(found, limit, exclude_ids):
         if len(results) >= limit: break
     return results
 
+def _take_turns(*lists):
+    """The first of each list, then the second of each, and so on."""
+    return [m for turn in zip_longest(*lists) for m in turn if m]
+
 def _fetch_section(path, params, limit, exclude_ids):
     """Fetch a TMDB list, skipping excluded ids; adds shown ids to exclude_ids."""
     try:
@@ -794,10 +798,9 @@ landing_cache = {'movies': [], 'timestamp': 0}
 app.jinja_env.globals['landing_cache'] = landing_cache  # the sign-in pages show one of its stills
 
 def get_landing_movies():
-    """This week's trending movies for the try-it cards. Refreshed hourly; an empty result is never kept."""
+    """This week's trending movies and series for the try-it cards. Refreshed hourly; an empty result is never kept."""
     if time.time() - landing_cache['timestamp'] > 3600:
-        movies = _fetch_section('/trending/movie/week', {'page': 1}, 12, set())
-        movies = [m for m in movies if m['genres']][:6]
+        movies = _take_turns(*(_fetch_section(f'/trending/{kind}/week', {'page': 1}, 6, set()) for kind in ('movie', 'tv')))[:6]
         if movies:
             landing_cache.update(movies=movies, timestamp=time.time())
     return landing_cache['movies']
@@ -807,7 +810,7 @@ def landing():
     if 'user_id' in session:
         return redirect(url_for('home'))
     movies = get_landing_movies()
-    # Start the empty bars with the genres these movies will move
+    # Start the empty bars with the genres these cards will move
     genres = sorted(GENRES, key=lambda g: -sum(g in m['genres'] for m in movies))
     return render_template('landing.html', movies=movies, taste=[(g, 0) for g in genres])
 
@@ -879,34 +882,39 @@ def logout():
 
 @app.route('/')
 @login_required
-def home(kind='movie'):
+def home(show='home'):
+    """Home, and with 'movies' or 'series' the same page for one kind only."""
     start_time = datetime.now()
-    sections = build_home_sections(kind)
+    sections = build_home_sections('tv' if show == 'series' else 'movie')
+    if show == 'movies':
+        sections = [s for s in sections if not s.get('series')]
     elapsed = (datetime.now() - start_time).total_seconds()
-    logger.info(f"Home page ({kind}) built in {elapsed:.2f}s with {len(sections)} sections")
+    logger.info(f"Page {show} built in {elapsed:.2f}s with {len(sections)} sections")
     taste = get_taste()
     picks = []
     if sections:
         rows = [sections[0], *(s for s in sections[1:] if s.get('series'))]
-        turns = zip_longest(*([m for m in s['movies'] if m['backdrop']] for s in rows))
-        picks = [m for turn in turns for m in turn if m][:SLIDES] or sections[0]['movies'][:1]
+        picks = _take_turns(*([m for m in s['movies'] if m['backdrop']] for s in rows))[:SLIDES] or sections[0]['movies'][:1]
         sections = [{**s, 'movies': [m for m in s['movies'] if m not in picks]} for s in sections]
-    response = make_response(render_template('recommendations.html', kind=kind, sections=sections, taste=taste, match_reason=match_reason,
+    response = make_response(render_template('recommendations.html', show=show, sections=sections, taste=taste, match_reason=match_reason,
                                              slides=[(m, match_reason(m['genres'], taste)) for m in picks]))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     return response
 
+@app.route('/movies')
+def movies():
+    return home('movies')
+
 @app.route('/series')
 def series():
-    return home('tv')
+    return home('series')
 
 def get_swipe_movies(exclusion_list, show='mix', count=5):
     """Up to `count` titles to judge next. Several at once, so quick swipes always have a card waiting."""
     if show == 'mix':  # taking turns. The browser often needs only the first one, so which kind starts is random
-        both = [get_swipe_movies(exclusion_list, one, count) for one in random.sample(['movies', 'series'], 2)]
-        return [m for turn in zip_longest(*both) for m in turn if m][:count]
+        return _take_turns(*(get_swipe_movies(exclusion_list, one, count) for one in random.sample(['movies', 'series'], 2)))[:count]
 
     kind = 'tv' if show == 'series' else 'movie'
     top_genres = [g for g, score in get_taste(kind)[:2] if score > 0]

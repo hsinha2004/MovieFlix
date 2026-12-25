@@ -466,6 +466,18 @@ assert all(kinds == {'tmdb'} for title, kinds in rows if title != 'Series for yo
 slides, rows = home_rows(98)
 assert slides == ['tmdb', 'tv', 'tmdb', 'tv', 'tmdb'] and rows[:2] == [('Trending this week', {'tmdb'}), ('Trending series', {'tv'})], (slides, rows)
 
+# Movies: Home without its series
+page = client.get('/movies').text
+assert '/movie/tmdb_' in page and '/movie/tv_' not in page and 'Trending series' not in page and page.count('<article class="pick') == 5
+assert 'href="/swipe?show=movies">Discover more movies' in page and page.count('href="/movies" aria-current="page"') == 1 and '<title>Movies' in page
+
+# The try-it cards on the landing page take turns too, and when one kind fails the other fills in
+for get, kinds in ((tmdb_both, ['tmdb', 'tv'] * 3), (lambda path, **params: None if '/tv' in path else tmdb_both(path, **params), ['tmdb'] * 6)):
+    m.tmdb_get = get
+    m.tmdb_cache.clear(), m.landing_cache.update(movies=[], timestamp=0)
+    assert [x['imdb_id'].split('_')[0] for x in m.get_landing_movies()] == kinds
+m.tmdb_get = tmdb_both
+
 # Discover: only movies, only series, or a mix that takes turns. The mode goes along with every swipe
 m.fetch_popular_movies = real_popular
 def dealt(url, **post):

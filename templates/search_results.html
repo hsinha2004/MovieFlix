@@ -48,7 +48,7 @@
         {% if not groups and not failed and landing_cache.movies %}
         <h2 class="results-title trending">Trending this week</h2>
         <div class="grid">
-            {% for movie in landing_cache.movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}
+            {% for movie in landing_cache.movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px', badge=true) }}{% endfor %}
         </div>
         {% endif %}
     </div>

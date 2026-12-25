@@ -1,7 +1,7 @@
 {
   "name": "MovieFlix",
   "short_name": "MovieFlix",
-  "description": "Like or pass on a few movies and get movies and series that match your taste.",
+  "description": "Like or pass on a few movies and series and get picks that match your taste.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

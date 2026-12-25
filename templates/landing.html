@@ -2,7 +2,7 @@
 {% from '_ui.html' import deck, still, taste_bars %}
 {% block title %}Find your next movie or series{% endblock %}
 {% block head %}
-    <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests movies and series to watch next.">
+    <meta name="description" content="Say yes or no to a few movies and series, and MovieFlix suggests what to watch next.">
     <style>
         .landing { display: grid; gap: 24px clamp(40px, 7vw, 112px); padding: 64px var(--gutter) 40px; }
         .landing h1 { font-size: clamp(2.5rem, 6.8vw, 6rem); line-height: .95; }
@@ -43,7 +43,7 @@
         {% endfor %}
         <div class="intro">
             <h1>Find your next movie or series by saying yes or no</h1>
-            <p class="lead">{% if movies %}Try it on this week's trending movies and watch your taste take shape.{% else %}Like or pass on a few movies, and MovieFlix works out what you enjoy.{% endif %}</p>
+            <p class="lead">{% if movies %}Try it on what's trending this week and watch your taste take shape.{% else %}Like or pass on a few movies and series, and MovieFlix works out what you enjoy.{% endif %}</p>
         </div>
         {% if movies %}
         <div class="try">
@@ -55,7 +55,7 @@
                 <a class="btn" href="{{ url_for('register') }}">Create account</a>
             </div>
         </div>
-        {{ taste_bars(taste, "Like a movie and these bars start to move.") }}
+        {{ taste_bars(taste, "Like a title and these bars start to move.") }}
         {% endif %}
         <div class="join">
             <div class="btn-row">
