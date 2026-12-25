@@ -8,18 +8,21 @@
         .cast li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: center; overflow-wrap: anywhere; line-height: 1.35; }
         .cast .poster { aspect-ratio: 4 / 5; object-position: 50% 20%; box-shadow: none; }
         .cast strong { display: block; font-weight: 650; }
-        .cast p span { color: var(--ink-2); font-size: var(--t-sm); }
+        .cast p span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-2); font-size: var(--t-sm); }
+        .cut { margin: -16px 0 28px; color: var(--ink-2); }
     </style>
 {% endblock %}
 {% block content %}
     <div class="page">
         <a class="back" id="back" href="{{ url_for('movie_details', imdb_id=imdb_id) }}">{{ icon('prev') }}Back</a>
         <h1>Cast of {{ movie.Title }}</h1>
+        {% if total > cast|length %}<p class="cut">The first {{ cast|length }} of {{ '{:,}'.format(total) }} people.</p>{% endif %}
         <ul class="cast">
             {% for person in cast %}
             <li>
                 {% if person.profile_path %}<img class="poster" src="https://image.tmdb.org/t/p/w185{{ person.profile_path }}" alt="" loading="lazy" onerror="this.onerror=null; this.removeAttribute('src')">{% else %}<span class="poster"></span>{% endif %}
-                <p><strong>{{ person.name }}</strong>{% if person.character %}<span>{{ person.character }}</span>{% endif %}</p>
+                {% set role = person.character or person.roles|default([])|map(attribute='character')|select|join(', ') %}
+                <p><strong>{{ person.name }}</strong>{% if role %}<span>{{ role }}</span>{% endif %}</p>
             </li>
             {% endfor %}
         </ul>

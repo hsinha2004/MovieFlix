@@ -136,6 +136,21 @@ movie_vectors = {}
 movie_cache = {}
 GENRE_ALIASES = {"Science Fiction": "Sci-Fi"}  # TMDB name -> our name
 
+def is_series(imdb_id):
+    """TMDB numbers movies and series apart, so ours start with 'tmdb_' and 'tv_'. Everything else about them is stored alike."""
+    return (imdb_id or '').startswith('tv_')
+
+def tmdb_path(imdb_id):
+    """'/movie/603' or '/tv/1399'. TMDB takes IMDb ids here too."""
+    return f"/tv/{imdb_id.removeprefix('tv_')}" if is_series(imdb_id) else f"/movie/{imdb_id.removeprefix('tmdb_')}"
+
+def adopt(m):
+    """Give an item of a TMDB list our id, and a series the field names of a movie. Returns the id."""
+    if 'name' in m:  # only series have a name, movies have a title
+        m.update(title=m['name'], release_date=m.get('first_air_date') or '')
+    m['imdb_id'] = m['imdbID'] = f"{'tv' if 'name' in m else 'tmdb'}_{m['id']}"
+    return m['imdb_id']
+
 @lru_cache(maxsize=1000)
 def get_movie_vector_from_genres(genres_tuple):
     genres = [GENRE_ALIASES.get(g, g) for g in genres_tuple]
@@ -168,7 +183,7 @@ def get_movie_vector(movie):
         if genre_str and isinstance(genre_str, str):
             genres = [g.strip() for g in genre_str.split(',') if g.strip()]
     elif 'genre_ids' in movie:  # TMDB lists send ids, not names
-        genres = [name for name, gid in GENRE_IDS.items() if gid in movie['genre_ids']]
+        genres = genre_names(movie['genre_ids'])
 
     genre_vector = get_movie_vector_from_genres(tuple(genres)) if genres else np.zeros(len(GENRES))
 
@@ -220,36 +235,35 @@ def get_movie_details(imdb_id):
         logger.error(f"Error retrieving movie details from DB cache: {e}")
 
     try:
-        movie_id = None
-        if imdb_id.startswith('tmdb_'):
-            movie_id = imdb_id.replace('tmdb_', '')
-        else:
+        path = tmdb_path(imdb_id)
+        if imdb_id.startswith('tt'):
             found = tmdb_get(f"/find/{imdb_id}", external_source='imdb_id')
-            if found and found.get('movie_results'):
-                movie_id = found['movie_results'][0]['id']
+            path = found and found.get('movie_results') and f"/movie/{found['movie_results'][0]['id']}"
 
-        if movie_id:
-            details = tmdb_get(f"/movie/{movie_id}", append_to_response='credits')
+        if path:
+            details = tmdb_get(path, append_to_response='credits')
             if details:
                 credits = details.get('credits') or {}
                 names = lambda people: ', '.join(p['name'] for p in people[:5]) or 'N/A'
                 # Safe extraction of potentially null fields
-                release_date = details.get('release_date') or ''
+                release_date = details.get('release_date') or details.get('first_air_date') or ''
                 year = release_date.split('-')[0] if release_date else 'N/A'
-                
-                genres_data = details.get('genres') or []
-                genre_str = ', '.join(g.get('name', '') for g in genres_data) if genres_data else 'N/A'
+
+                genres = [ours for g in details.get('genres') or [] for ours in TV_GENRES.get(g['name'], (0, [g['name']]))[1]]
+                genre_str = ', '.join(dict.fromkeys(genres)) or 'N/A'
+                makers = details.get('created_by') or [] if is_series(imdb_id) else [p for p in credits.get('crew', []) if p.get('job') == 'Director']
 
                 formatted_movie = {
-                    'Title': details.get('title') or 'Unknown',
+                    'Title': details.get('title') or details.get('name') or 'Unknown',
                     'Poster': details.get('poster_path') or 'N/A',
                     'Backdrop': details.get('backdrop_path') or '',
                     'imdbRating': details.get('vote_average') or 'N/A',
                     'Year': year,
                     'Runtime': details.get('runtime') or 'N/A',
+                    'Seasons': details.get('number_of_seasons') or 0,
                     'Plot': details.get('overview') or 'N/A',
                     'Genre': genre_str,
-                    'Director': names([p for p in credits.get('crew', []) if p.get('job') == 'Director']),
+                    'Director': names(makers),
                     'Cast': names(credits.get('cast', [])),
                     'Writer': 'N/A',
                     'Language': details.get('original_language') or 'N/A',
@@ -272,8 +286,8 @@ def get_streaming_providers(title, imdb_id=None):
     """Get real streaming providers from TMDB watch/providers API."""
     try:
         tmdb_id = None
-        if imdb_id and imdb_id.startswith('tmdb_'):
-            tmdb_id = imdb_id.replace('tmdb_', '')
+        if imdb_id and not imdb_id.startswith('tt'):
+            tmdb_id = tmdb_path(imdb_id).split('/')[-1]
         
         if not tmdb_id and imdb_id:
             results = (tmdb_get(f"/find/{imdb_id}", external_source='imdb_id') or {}).get('movie_results')
@@ -287,7 +301,7 @@ def get_streaming_providers(title, imdb_id=None):
                 tmdb_id = results[0]['id']
         
         if tmdb_id:
-            found = tmdb_get(f"/movie/{tmdb_id}/watch/providers")
+            found = tmdb_get(f"/{'tv' if is_series(imdb_id) else 'movie'}/{tmdb_id}/watch/providers")
             if found:
                 data = found.get('results', {})
                 # Check IN (India) and US regions
@@ -335,7 +349,7 @@ def format_movie(movie):
             if genre_str and isinstance(genre_str, str):
                 genres = [g.strip() for g in genre_str.split(',') if g.strip()]
         elif 'genre_ids' in movie:  # TMDB lists send ids, not names
-            genres = [name for name, gid in GENRE_IDS.items() if gid in movie['genre_ids']]
+            genres = genre_names(movie['genre_ids'])
         genres = [GENRE_ALIASES.get(g, g) for g in genres]
 
         if poster_path != 'N/A' and not poster_path.startswith(('http://', 'https://')):
@@ -424,7 +438,7 @@ def save_taste(user_id, imdb_id):
             conn.execute("INSERT INTO q_table_users (user_id, imdb_id, q_values) VALUES (?, ?, ?)",
                          (user_id, imdb_id, json.dumps((vector * reward).tolist())))
 
-MOVIE_ID = re.compile(r'tt[0-9]{7,9}|tmdb_[0-9]{1,9}')
+MOVIE_ID = re.compile(r'tt[0-9]{7,9}|(tmdb|tv)_[0-9]{1,9}')
 
 def movie_id_error(imdb_id):
     """None when a reaction to this movie can be saved, else an error response. Unknown genres would save a like that counts for nothing."""
@@ -485,7 +499,7 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
 
     return formatted_movies[:limit]
 
-recommendations_cache = {}  # user_id -> {'sections', 'timestamp'}
+recommendations_cache = {}  # user_id -> {'movie' or 'tv': {'sections', 'timestamp'}}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
 SLIDES = 5  # movies in the slideshow on Home, taken from its first row
 
@@ -495,11 +509,11 @@ def get_seen_ids(user_id, skipped=False):
         return {row[0] for row in conn.execute("""SELECT imdb_id FROM preferences WHERE user_id = ? AND (? OR action IS NOT 'skip')
                                                   UNION SELECT imdb_id FROM ratings WHERE user_id = ?""", (user_id, skipped, user_id))}
 
-def get_favorites(user_id, count=2):
-    """The newest movies this user liked or gave 4 or 5 stars. Every reaction rewrites its row, so rowid is their order."""
+def get_favorites(user_id, kind='movie', count=2):
+    """The newest movies, or series, this user liked or gave 4 or 5 stars. Every reaction rewrites its row, so rowid is their order."""
     with sqlite3.connect(DB_PATH) as conn:
         rows = conn.execute("SELECT imdb_id, q_values FROM q_table_users WHERE user_id = ? ORDER BY rowid DESC", (user_id,))
-        return [imdb_id for imdb_id, values in rows if sum(json.loads(values)) > .25][:count]  # an undone like leaves about 0
+        return [imdb_id for imdb_id, values in rows if is_series(imdb_id) == (kind == 'tv') and sum(json.loads(values)) > .25][:count]  # an undone like leaves about 0
 
 def _score_candidates(candidates, genre_preference):
     # Genres only: disliking a few well-rated films must not count against every well-rated film.
@@ -567,14 +581,26 @@ def _get_top_genres(genre_preference, n=3):
 
 GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53,
              "Documentary": 99, "Family": 10751, "History": 36, "Music": 10402, "War": 10752, "Western": 37}
+# Series have wider genres at TMDB: its name -> its id and the genres of ours it stands for. There is no Horror, Romance or Thriller among them
+TV_GENRES = {"Action & Adventure": (10759, ["Action", "Adventure"]), "Sci-Fi & Fantasy": (10765, ["Sci-Fi", "Fantasy"]),
+             "War & Politics": (10768, ["War"]), "Kids": (10762, ["Family"]),
+             **{g: (GENRE_IDS[g], [g]) for g in ("Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Mystery", "Western")}}
+NOT_STORIES = {10763, 10764, 10766, 10767}  # news, reality, soaps and talk shows: daily programmes that crowd out everything else
+
+def genre_names(ids):
+    """Our names for the genre ids in a TMDB list, of movies or series."""
+    return [g for g in GENRES if GENRE_IDS[g] in ids or any(tv_id in ids and g in ours for tv_id, ours in TV_GENRES.values())]
+
+def _stories(found):
+    """What our rows may show of a TMDB list. A title without a genre of ours stays out too: liking it would teach nothing."""
+    return [m for m in found if genre_names(m['genre_ids']) and not NOT_STORIES.intersection(m['genre_ids'])]
 
 def _take_movies(found, limit, exclude_ids):
     """Up to `limit` movies of a TMDB list, ready to show. Skips excluded ids and adds the taken ones to exclude_ids."""
     results = []
     for m in found:
-        imdb_id = m.get('imdb_id', f"tmdb_{m['id']}")
+        imdb_id = adopt(m)
         if imdb_id in exclude_ids: continue
-        m['imdbID'] = m['imdb_id'] = imdb_id
         fmt = format_movie(m)
         if fmt and fmt.get('poster') != 'N/A':
             results.append(fmt)
@@ -583,16 +609,21 @@ def _take_movies(found, limit, exclude_ids):
     return results
 
 def _fetch_section(path, params, limit, exclude_ids):
-    """Fetch a TMDB movie list, skipping excluded ids; adds shown ids to exclude_ids."""
+    """Fetch a TMDB list, skipping excluded ids; adds shown ids to exclude_ids."""
     try:
-        return _take_movies((tmdb_cached(path, **params) or {}).get('results', []), limit, exclude_ids)
+        return _take_movies(_stories((tmdb_cached(path, **params) or {}).get('results', [])), limit, exclude_ids)
     except Exception as e:
         logger.error(f"TMDB {path} failed: {e}")
         return []
 
-def _fetch_genre_section(genre_name, page, limit, exclude_ids):
-    return _fetch_section('/discover/movie', {'with_genres': GENRE_IDS[genre_name], 'sort_by': 'popularity.desc',
-                          'vote_count.gte': 100, 'page': page}, limit, exclude_ids)
+def popular(kind):
+    """Path and filters for what is popular at TMDB, movies or series."""
+    return f'/discover/{kind}', {'sort_by': 'popularity.desc', 'vote_count.gte': 100, **({'without_genres': ','.join(map(str, sorted(NOT_STORIES)))} if kind == 'tv' else {})}
+
+def _fetch_genre_section(genre_name, page, limit, exclude_ids, kind='movie'):
+    path, params = popular(kind)
+    genre_id = TV_GENRES[genre_name][0] if kind == 'tv' else GENRE_IDS[genre_name]
+    return _fetch_section(path, {**params, 'with_genres': genre_id, 'page': page}, limit, exclude_ids)
 
 GENRE_ROWS = 8
 
@@ -601,11 +632,12 @@ def pick_home_genres(taste, day):
     others = random.Random(day).sample(taste, len(taste))
     return [g for g, score in sorted(others, key=lambda x: -x[1]) if score >= 0][:GENRE_ROWS]
 
-def build_home_sections():
+def build_home_sections(kind='movie'):
+    """The rows of Home, or with 'tv' those of Series. Both follow the same taste."""
     user_id = session.get('user_id', 1)
     try:
         current_time = int(datetime.now().timestamp())
-        cached = recommendations_cache.get(user_id)
+        cached = recommendations_cache.get(user_id, {}).get(kind)
         if cached and current_time - cached['timestamp'] < RECOMMENDATIONS_CACHE_DURATION:
             return cached['sections']
 
@@ -616,14 +648,14 @@ def build_home_sections():
         if genre_pref is not None:
             # What TMDB recommends next to this user's newest favorites, plus what is popular now, ranked by their taste
             similar = []
-            for favorite in get_favorites(user_id):
-                found = tmdb_cached(f"/movie/{favorite.removeprefix('tmdb_')}", append_to_response='recommendations')
+            for favorite in get_favorites(user_id, kind):
+                found = tmdb_cached(tmdb_path(favorite), append_to_response='recommendations')
                 if found:
-                    similar.append((found['title'], found['recommendations']['results']))
+                    similar.append((found.get('title') or found['name'], _stories(found['recommendations']['results'])))
+            path, params = popular('tv') if kind == 'tv' else ('/movie/popular', {})
             pool = {}
-            for m in sum((movies for _, movies in similar), (tmdb_cached("/movie/popular", page=1) or {}).get('results', [])):
-                m['imdb_id'] = m['imdbID'] = f"tmdb_{m['id']}"
-                pool[m['imdb_id']] = m
+            for m in sum((movies for _, movies in similar), (tmdb_cached(path, **params, page=1) or {}).get('results', [])):
+                pool[adopt(m)] = m
             for_you = _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], 12 + SLIDES, all_shown_ids)
             if for_you:
                 sections.append({'title': 'Top picks for you', 'movies': for_you, 'personal': True})
@@ -632,31 +664,37 @@ def build_home_sections():
                 if len(because) >= 4:
                     sections.append({'title': f'Because you liked {title}', 'movies': because})
 
-        trending = _fetch_section('/trending/movie/week', {'page': 1}, 12, all_shown_ids)
+        trending = _fetch_section(f'/trending/{kind}/week', {'page': 1}, 12, all_shown_ids)
         if trending:
             sections.append({'title': 'Trending this week', 'movies': trending})
 
         day = date.today().toordinal()  # the same rows all day, so Back finds them where they were
-        for genre in pick_home_genres(get_taste(), day):
-            genre_movies = _fetch_genre_section(genre, day % 10 + 1, 12, all_shown_ids)
-            if len(genre_movies) >= 4:
-                sections.append({'title': f'Popular in {genre}', 'movies': genre_movies})
+        taste = get_taste()
+        if kind == 'tv':
+            scores = dict(taste)
+            taste = [(name, sum(scores[g] for g in ours)) for name, (_, ours) in TV_GENRES.items()]
+        for genre in pick_home_genres(taste, day):
+            for page in (day % 10 + 1, 1):  # small genres, such as Western series, have only two pages
+                genre_movies = _fetch_genre_section(genre, page, 12, all_shown_ids, kind)
+                if len(genre_movies) >= 4:
+                    sections.append({'title': f'Popular in {genre}', 'movies': genre_movies})
+                    break
 
-        top_rated = _fetch_section('/movie/top_rated', {'page': 1}, 12, all_shown_ids)
+        top_rated = _fetch_section(f'/{kind}/top_rated', {'page': 1}, 12, all_shown_ids)
         if top_rated:
             sections.append({'title': 'Highest rated', 'movies': top_rated})
 
-        if not sections:
-            popular = fetch_popular_movies(20)
-            if popular: sections.append({'title': 'Popular movies', 'movies': popular})
+        if not sections and kind == 'movie':
+            others = fetch_popular_movies(20)
+            if others: sections.append({'title': 'Popular movies', 'movies': others})
 
         if sections and tmdb_failed_at < current_time - TMDB_PAUSE_SECONDS:  # never keep an empty or half-built page
-            recommendations_cache[user_id] = {'sections': sections, 'timestamp': current_time}
+            recommendations_cache.setdefault(user_id, {})[kind] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:
         logger.error(f"Error building home sections: {e}")
-        popular = fetch_popular_movies(20)
-        return [{'title': 'Popular movies', 'movies': popular}] if popular else []
+        others = fetch_popular_movies(20) if kind == 'movie' else []
+        return [{'title': 'Popular movies', 'movies': others}] if others else []
 
 def check_and_add_timestamp_column():
     try:
@@ -836,23 +874,27 @@ def logout():
 
 @app.route('/')
 @login_required
-def home():
+def home(kind='movie'):
     start_time = datetime.now()
-    sections = build_home_sections()
+    sections = build_home_sections(kind)
     elapsed = (datetime.now() - start_time).total_seconds()
-    logger.info(f"Home page built in {elapsed:.2f}s with {len(sections)} sections")
+    logger.info(f"Home page ({kind}) built in {elapsed:.2f}s with {len(sections)} sections")
     taste = get_taste()
     picks = []
     if sections:
         first = sections[0]['movies']
         picks = [m for m in first if m['backdrop']][:SLIDES] or first[:1]
         sections = [{**s, 'movies': [m for m in s['movies'] if m not in picks]} for s in sections]
-    response = make_response(render_template('recommendations.html', sections=sections, taste=taste, match_reason=match_reason,
+    response = make_response(render_template('recommendations.html', kind=kind, sections=sections, taste=taste, match_reason=match_reason,
                                              slides=[(m, match_reason(m['genres'], taste)) for m in picks]))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     return response
+
+@app.route('/series')
+def series():
+    return home('tv')
 
 def get_swipe_movies(exclusion_list, count=5):
     """Up to `count` movies to judge next. Several at once, so quick swipes always have a card waiting."""
@@ -970,18 +1012,19 @@ def rate_movie():
 def search():
     keyword = request.args.get('q', '')
     if not keyword.strip():
-        return render_template('search_results.html', keyword='', movies=[])
+        return render_template('search_results.html', keyword='', groups=[])
 
     try:
-        found = tmdb_get("/search/movie", query=keyword, page=1)
-        formatted_movies = []
-        for movie in (found or {}).get('results', []):
-            movie['imdb_id'] = movie['imdbID'] = f"tmdb_{movie['id']}"
-            fmt = format_movie(movie)
-            if fmt and fmt.get('poster') != 'N/A':
-                formatted_movies.append(fmt)
-
-        return render_template('search_results.html', keyword=keyword, movies=formatted_movies, failed=found is None)
+        # Asked for apart: in TMDB's mixed list one kind can push the other out. The group with the better known first hit comes first
+        groups, failed = [], False
+        for name, kind in (('Movies', 'movie'), ('Series', 'tv')):
+            found = tmdb_get(f"/search/{kind}", query=keyword, page=1)
+            failed = failed or found is None
+            movies = _take_movies((found or {}).get('results', []), 20, set())
+            if movies:
+                groups.append((found['results'][0].get('popularity', 0), name, movies))
+        groups.sort(key=lambda group: -group[0])
+        return render_template('search_results.html', keyword=keyword, groups=groups, failed=failed)
     except Exception as e:
         logger.error(f"Error in search route: {e}")
         return render_template('error.html', title="We couldn't run that search", message="Try again in a few minutes."), 500
@@ -1051,15 +1094,18 @@ def movie_details(imdb_id):
         logger.error(f"Error in movie_details route: {e}")
         return render_template('error.html', title="We couldn't load that movie", message="Try again in a few minutes."), 500
 
+CAST_LIMIT = 500  # a series that ran for twenty years has thousands
+
 @app.route('/movie/<imdb_id>/cast')
 @login_required
 def movie_cast(imdb_id):
     movie = get_movie_details(imdb_id) if MOVIE_ID.fullmatch(imdb_id) else None
-    cast = movie and (tmdb_get(f"/movie/{imdb_id.removeprefix('tmdb_')}/credits") or {}).get('cast')  # TMDB takes IMDb ids here too
+    # A series' plain credits hold only the newest season, its aggregate ones everybody, with a list of roles
+    cast = movie and (tmdb_get(tmdb_path(imdb_id) + ('/aggregate_credits' if is_series(imdb_id) else '/credits')) or {}).get('cast')
     if not cast:
         return render_template('error.html', title="We can't show that cast",
                                message="The link may be wrong, or our movie source may be busy. Try again in a few minutes."), 404
-    return render_template('cast.html', movie=movie, imdb_id=imdb_id, cast=cast)
+    return render_template('cast.html', movie=movie, imdb_id=imdb_id, cast=cast[:CAST_LIMIT], total=len(cast))
 
 init_db()
 

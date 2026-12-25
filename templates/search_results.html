@@ -16,14 +16,22 @@
     <div class="page">
         <h1 class="visually-hidden">Search</h1>
         <form class="search-form" role="search" action="{{ url_for('search') }}">
-            <input class="field" type="search" name="q" value="{{ keyword }}" placeholder="Search movies" aria-label="Search movies" enterkeyhint="search"{% if not keyword %} autofocus{% endif %}>
+            <input class="field" type="search" name="q" value="{{ keyword }}" placeholder="Search movies and series" aria-label="Search movies and series" enterkeyhint="search"{% if not keyword %} autofocus{% endif %}>
             <button aria-label="Search">{{ icon('search') }}</button>
         </form>
-        {% if movies %}
-        <h2 class="results-title">Results for “{{ keyword }}”</h2>
+        {% if groups %}
+        {% if groups|length > 1 %}
+        <nav class="lists" aria-label="Results">
+            {% for _, name, movies in groups %}<a class="nav-link" href="#{{ name|lower }}">{{ name }} <span>{{ movies|length }}</span></a>{% endfor %}
+        </nav>
+        {% endif %}
+        {% for _, name, movies in groups %}
+        <h2 class="results-title" id="{{ name|lower }}">{{ name }} matching “{{ keyword }}”</h2>
         <div class="grid">
             {% for movie in movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}
         </div>
+        {% endfor %}
+        {% if failed %}<p class="search-help">Some results didn't load. Search again to see them all.</p>{% endif %}
         {% elif failed %}
         <div class="search-help">
             <h2>We can't search right now</h2>
@@ -31,13 +39,13 @@
         </div>
         {% elif keyword %}
         <div class="search-help">
-            <h2>No movies match “{{ keyword }}”</h2>
+            <h2>Nothing matches “{{ keyword }}”</h2>
             <p>Check the spelling, or try fewer words.</p>
         </div>
         {% else %}
-        <p class="search-help">Type a movie title. Part of the title is enough.</p>
+        <p class="search-help">Type the title of a movie or series. Part of it is enough.</p>
         {% endif %}
-        {% if not movies and not failed and landing_cache.movies %}
+        {% if not groups and not failed and landing_cache.movies %}
         <h2 class="results-title trending">Trending this week</h2>
         <div class="grid">
             {% for movie in landing_cache.movies %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px') }}{% endfor %}

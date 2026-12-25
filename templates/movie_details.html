@@ -50,6 +50,7 @@
                 {% if known(movie.Year) %}<span>{{ movie.Year }}</span>{% endif %}
                 {% if known(movie.imdbRating) %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ '%.1f'|format(movie.imdbRating|float) }}</span>{% endif %}
                 {% if known(movie.Runtime) %}<span>{{ movie.Runtime|runtime }}</span>{% endif %}
+                {% if movie.Seasons %}<span>{{ movie.Seasons }} season{{ '' if movie.Seasons == 1 else 's' }}</span>{% endif %}
                 {% if known(movie.Genre) %}<span>{{ movie.Genre|replace('Science Fiction', 'Sci-Fi') }}</span>{% endif %}
             </p>
         </div>
@@ -68,7 +69,7 @@
         </div>
         <div>
             <dl class="people">
-                {% if known(movie.Director) %}<dt>Directed by</dt><dd>{{ movie.Director }}</dd>{% endif %}
+                {% if known(movie.Director) %}<dt>{{ 'Created by' if imdb_id.startswith('tv_') else 'Directed by' }}</dt><dd>{{ movie.Director }}</dd>{% endif %}
                 {% if known(movie.Cast) %}<dt>Cast</dt><dd>{{ movie.Cast }}<a href="{{ url_for('movie_cast', imdb_id=imdb_id) }}">See full cast</a></dd>{% endif %}
                 {% if known(movie.Language) %}<dt>Language</dt><dd id="language">{{ movie.Language }}</dd>{% endif %}
             </dl>

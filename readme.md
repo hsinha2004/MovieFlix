@@ -1,6 +1,6 @@
 # MovieFlix
 
-Like or pass on a few movies, and MovieFlix works out which genres you enjoy and suggests what to watch next.
+Like or pass on a few movies, and MovieFlix works out which genres you enjoy and suggests movies and series to watch next.
 
 **Try it:** [hsinha2004.pythonanywhere.com](https://hsinha2004.pythonanywhere.com). The front page lets you judge this week's trending movies without an account.
 
@@ -13,9 +13,10 @@ By Harsh Sinha and Ankit Kumar.
 - **Discover:** judge one movie at a time by swiping, clicking or pressing the arrow keys. Skip a movie you haven't seen: it changes nothing about your taste. Undo takes back the last one.
 - **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
 - **Home:** a slideshow of five top picks, each with the reason it was picked, then rows: more top picks, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
-- **My movies:** everything you liked, passed on or rated, newest first. Press a lit heart or cross again to take it back.
-- **Movie pages:** plot, rating, length, director, full cast, where to stream it, and your own star rating.
-- **Search:** any title in the TMDB catalogue.
+- **Series:** the same kind of page for TV series. It follows the same taste, so your movie likes count here too. News, talk shows, soaps and reality shows are left out.
+- **My list:** every movie and series you liked, passed on or rated, newest first. Press a lit heart or cross again to take it back.
+- **Movie and series pages:** plot, rating, length or number of seasons, director or creator, full cast, where to stream it, and your own star rating.
+- **Search:** any movie or series in the TMDB catalogue, in two groups.
 - Works on phones and computers, in light and dark mode, and with a keyboard.
 - **Install it as an app:** on Android, open the site in Chrome, tap the three-dot menu, then "Install app" or "Add to Home screen". On an iPhone, use Share, then "Add to Home Screen". It needs the internet.
 

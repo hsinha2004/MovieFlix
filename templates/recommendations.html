@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
 {% from '_ui.html' import icon, still, facts, reactions, movie_card, taste_bars %}
+{% set things = 'series' if kind == 'tv' else 'movies' %}
+{% block title %}{{ 'Series' if kind == 'tv' else 'Home' }}{% endblock %}
 {% block head %}
     <style>
         .top { --still-h: min(105vw, 58svh); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 48px; padding: calc(var(--still-h) - 7rem) var(--gutter) 32px; touch-action: pan-y pinch-zoom; }
@@ -78,7 +80,7 @@
     </style>
 {% endblock %}
 {% block content %}
-    <h1 class="visually-hidden">Your movies</h1>
+    <h1 class="visually-hidden">Your {{ things }}</h1>
     {% if sections %}
     <div class="top film">
         <div class="stills">
@@ -89,11 +91,11 @@
             {% endfor %}
             {% if slides|length > 1 %}
             <div class="slide-bar" role="group" aria-label="Slideshow">
-                <button type="button" class="slide-turn" data-dir="-1" aria-label="Previous movie">{{ icon('prev') }}</button>
+                <button type="button" class="slide-turn" data-dir="-1" aria-label="Previous">{{ icon('prev') }}</button>
                 {% for movie, reason in slides %}
                 <button type="button" class="slide-dot" aria-label="Show {{ movie.title }}" aria-current="{{ 'true' if loop.first else 'false' }}"><span></span></button>
                 {% endfor %}
-                <button type="button" class="slide-turn" data-dir="1" aria-label="Next movie">{{ icon('next') }}</button>
+                <button type="button" class="slide-turn" data-dir="1" aria-label="Next">{{ icon('next') }}</button>
                 <button type="button" class="slide-pause" aria-label="Pause slideshow">{{ icon('pause') }}{{ icon('play') }}</button>
             </div>
             {% endif %}
@@ -113,8 +115,8 @@
             {% endfor %}
         </div>
         <div class="panel">
-            {{ taste_bars(taste, "Nothing here yet. Like a few movies and MovieFlix starts to learn what you enjoy.") }}
-            <a class="btn" href="{{ url_for('swipe') }}">Discover more movies</a>
+            {{ taste_bars(taste, "Nothing here yet. Like a few {{ things }} and MovieFlix starts to learn what you enjoy.") }}
+            {% if kind == 'movie' %}<a class="btn" href="{{ url_for('swipe') }}">Discover more movies</a>{% endif %}
         </div>
     </div>
 
@@ -140,9 +142,9 @@
     </div>
     {% else %}
     <div class="page message">
-        <h2>We can't load movies right now</h2>
+        <h2>We can't load {{ things }} right now</h2>
         <p>Our movie source isn't answering. Try again in a few minutes.</p>
-        <a class="btn" href="{{ url_for('home') }}">Try again</a>
+        <a class="btn" href="{{ request.path }}">Try again</a>
     </div>
     {% endif %}
 {% endblock %}

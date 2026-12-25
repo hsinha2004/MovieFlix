@@ -23,12 +23,13 @@
         {% if session.user_id %}
         <nav class="nav" aria-label="Main">
             <a href="{{ url_for('home') }}" class="nav-link"{% if here == 'home' %} aria-current="page"{% endif %}>Home</a>
+            <a href="{{ url_for('series') }}" class="nav-link"{% if here == 'series' %} aria-current="page"{% endif %}>Series</a>
             <a href="{{ url_for('swipe') }}" class="nav-link"{% if here == 'swipe' %} aria-current="page"{% endif %}>Discover</a>
-            <a href="{{ url_for('my_movies') }}" class="nav-link"{% if here == 'my_movies' %} aria-current="page"{% endif %}>My movies</a>
+            <a href="{{ url_for('my_movies') }}" class="nav-link"{% if here == 'my_movies' %} aria-current="page"{% endif %}>My list</a>
         </nav>
         {% if here != 'search' %}
         <form class="header-search" role="search" action="{{ url_for('search') }}">
-            <input class="field" type="search" name="q" placeholder="Search movies" aria-label="Search movies">
+            <input class="field" type="search" name="q" placeholder="Search titles" aria-label="Search movies and series">
             <button aria-label="Search">{{ icon('search') }}</button>
         </form>
         {% endif %}
@@ -50,9 +51,10 @@
     {% if session.user_id %}
     <nav class="tabbar" aria-label="Main, phone">
         <a href="{{ url_for('home') }}"{% if here == 'home' %} aria-current="page"{% endif %}>{{ icon('home') }}Home</a>
+        <a href="{{ url_for('series') }}"{% if here == 'series' %} aria-current="page"{% endif %}>{{ icon('series') }}Series</a>
         <a href="{{ url_for('swipe') }}"{% if here == 'swipe' %} aria-current="page"{% endif %}>{{ icon('discover') }}Discover</a>
         <a href="{{ url_for('search') }}"{% if here == 'search' %} aria-current="page"{% endif %}>{{ icon('search') }}Search</a>
-        <a href="{{ url_for('my_movies') }}"{% if here == 'my_movies' %} aria-current="page"{% endif %}>{{ icon('heart') }}My movies</a>
+        <a href="{{ url_for('my_movies') }}"{% if here == 'my_movies' %} aria-current="page"{% endif %}>{{ icon('heart') }}My list</a>
     </nav>
     {% endif %}
     <div class="toast" id="toast" role="status"></div>

@@ -73,7 +73,7 @@ for action, expected in [('like', 1), ('like', 1), ('dislike', -1), ('undo', 0),
 assert react('junk').status_code == 400 and react('undo', '/swipe').status_code == 400
 
 # Discover saves the swipe and never sends back a card the browser already holds
-m._fetch_section = lambda path, params, limit, exclude_ids: []
+real_section, m._fetch_section = m._fetch_section, lambda path, params, limit, exclude_ids: []
 m.fetch_popular_movies = lambda limit=10, exclude_imdb_ids=None: [
     {'imdb_id': i} for i in ('tmdb_2', 'tmdb_3', 'tmdb_4') if i not in exclude_imdb_ids]
 r = client.post('/swipe', data={'imdb_id': 'tmdb_2', 'action': 'like', 'shown': 'tmdb_2,tmdb_3'})
@@ -91,7 +91,7 @@ assert horror(8) == 1 and m.get_seen_ids(8) == {'tmdb_2'}
 
 # A changed rating replaces the old one, and the movie page remembers it
 m.movie_cache['tmdb_2'] = {'Title': 'Test', 'Runtime': 136, 'imdbRating': 8.268, 'Language': 'en'}
-m.get_streaming_providers = lambda *a, **k: []
+real_providers, m.get_streaming_providers = m.get_streaming_providers, lambda *a, **k: []
 with client.session_transaction() as s:
     s['user_id'] = 9
 client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '5'})
@@ -143,16 +143,16 @@ movie = {**fmt, 'backdrop': '/b.jpg', 'overview': 'Plot'}
 with client.session_transaction() as s:
     s['user_id'] = 12
 real_home = m.build_home_sections
-m.build_home_sections = lambda: [{'title': 'Top picks for you', 'personal': True, 'movies': [
+m.build_home_sections = lambda kind: [{'title': 'Top picks for you', 'personal': True, 'movies': [
     {**movie, 'title': 'No still', 'backdrop': ''}, *({**movie, 'title': f'Film {n}'} for n in range(7))]}]
 home = client.get('/').text
 assert home.count('<article class="pick') == 5 and home.count('class="pick on"') == 1 and home.count('Picked for you') == 8
 assert [t for t in ('No still', *(f'Film {n}' for n in range(7))) if f'<h3>{t}' in home] == ['No still', 'Film 5', 'Film 6']   # slides are not repeated in the row
-m.build_home_sections = lambda: [{'title': 'Highest rated', 'movies': [movie]}]
+m.build_home_sections = lambda kind: [{'title': 'Highest rated', 'movies': [movie]}]
 home = client.get('/').text
 assert home.count('<article class="pick') == 1 and 'class="slide-dot"' not in home   # one movie needs no controls
-m.build_home_sections = lambda: []
-assert "can't load movies" in client.get('/').text.replace('&#39;', "'")
+m.build_home_sections = lambda kind: []
+assert "can't load movies" in client.get('/').text.replace('&#39;', "'") and "can't load series" in client.get('/series').text.replace('&#39;', "'")
 assert client.get('/search').status_code == 200
 m.landing_cache.update(movies=[movie, {**movie, 'imdb_id': 'tmdb_55'}], timestamp=m.time.time())
 visitor = m.app.test_client()
@@ -372,7 +372,7 @@ assert ids == [700, *range(729, 706, -1)] and page.count('value="like" aria-pres
 assert m.formatted_movie_cache['tmdb_700']['overview'] == 'Plot' and m.formatted_movie_cache['tmdb_700']['backdrop'] == '/b.jpg'   # still complete for Home and Discover
 older = m.re.search(r'/my-movies\?show=liked&amp;before=\d+', page)[0].replace('&amp;', '&')
 react('undo', movie='tmdb_720')
-assert mine(older)[0] == [706, 705, 704, 703] and 'Older movies' not in mine(older)[1]
+assert mine(older)[0] == [706, 705, 704, 703] and 'Older titles' not in mine(older)[1]
 ids, page = mine('/my-movies?show=passed')
 assert ids == [701] and page.count('value="dislike" aria-pressed="true"') == 1 and page.count('aria-pressed="true"') == 1
 ids, page = mine('/my-movies?show=rated')
@@ -387,10 +387,62 @@ with m.sqlite3.connect(m.DB_PATH) as conn:
     conn.executemany("INSERT INTO preferences (user_id, imdb_id, action) VALUES (17, ?, 'like')", [('tmdb_801',), ('tmdb_802',)])
 m.tmdb_get = lambda path, **params: {'title': 'No poster'} if path == '/movie/801' else None
 ids, page = mine('/my-movies')
-assert ids == [801] and "1 movie didn't load" in page and 'src="/static/no-poster.svg"' in page
+assert ids == [801] and "1 title didn't load" in page and 'src="/static/no-poster.svg"' in page
 m.MY_MOVIES_SECONDS, m.tmdb_get = 0, no_details
 ids, page = mine('/my-movies')
-assert ids == [801] and "1 movie didn't load" in page
+assert ids == [801] and "1 title didn't load" in page
+
+# Series. TMDB numbers them apart from movies, so movie 5 and series 5 must never mix
+with client.session_transaction() as s:
+    s['user_id'] = 18
+m._fetch_section, m.get_streaming_providers = real_section, real_providers
+m.recommendations_cache.clear(), m.tmdb_cache.clear()
+show = lambda n, *genres: {'id': n, 'name': f'Show {n}', 'first_air_date': '2021-05-01', 'poster_path': '/s.jpg', 'genre_ids': list(genres), 'vote_average': 8, 'popularity': n}
+film = lambda n: {'id': n, 'title': f'Movie {n}', 'release_date': '2020-01-01', 'poster_path': '/m.jpg', 'genre_ids': [878], 'vote_average': 8, 'popularity': 50}
+asked = {}
+def tmdb(path, **params):
+    asked.setdefault(path, []).append(params)
+    if path.startswith('/search'):
+        return {'results': [show(5, 10765, 18), show(6, 10765)] if path == '/search/tv' else [film(5)]}
+    if path == '/tv/5':
+        return {'name': 'Show 5', 'first_air_date': '2021-05-01', 'poster_path': '/s.jpg', 'number_of_seasons': 3, 'created_by': [{'name': 'Maker'}], 'genres': [{'name': 'Sci-Fi & Fantasy'}, {'name': 'Drama'}],
+                'credits': {'cast': [{'name': 'Star'}]}, 'recommendations': {'results': [show(n, 10765) for n in range(900, 930)]}}
+    if path == '/tv/5/aggregate_credits':
+        return {'cast': [{'name': f'Person {n}', 'roles': [{'character': 'A'}, {'character': ''}, {'character': 'B'}]} for n in range(m.CAST_LIMIT + 1)]}
+    if path == '/tv/5/watch/providers':
+        return {'results': {'IN': {'link': 'x', 'flatrate': [{'provider_name': 'Showflix', 'logo_path': '/l.jpg'}]}}}
+    if path.startswith(('/discover/tv', '/trending/tv', '/tv/top_rated')):
+        start = 1000 + 100 * sum(map(len, asked.values()))
+        few = params.get('with_genres') == 37 and params['page'] > 1   # a small genre has no later pages
+        return {'results': [] if few else [show(1, 35, 10767), show(2, 10764), *(show(start + n, 35) for n in range(6))]}
+m.tmdb_get = tmdb
+assert m.genre_names([10765, 35]) == ['Comedy', 'Fantasy', 'Sci-Fi'] and m.genre_names([10764]) == [] and set(sum((ours for _, ours in m.TV_GENRES.values()), [])) <= set(m.GENRES)
+page = client.get('/search?q=five').text
+assert '"/movie/tmdb_5"' in page and '"/movie/tv_5"' in page and page.index('id="movies"') < page.index('id="series"')   # the better known first hit leads
+m.tmdb_get = lambda path, **params: None if path == '/search/movie' else tmdb(path, **params)
+page = client.get('/search?q=five').text
+assert '"/movie/tv_5"' in page and 'Some results didn' in page and 'id="movies"' not in page
+m.tmdb_get = tmdb
+assert react('like', '/swipe', 'tv_5').status_code == 200 and react('dislike', movie='tmdb_5').status_code == 200 and react('like', movie='tv_x').status_code == 400
+assert m.get_favorites(18, 'tv') == ['tv_5'] and m.get_favorites(18) == [] and m.get_seen_ids(18) == {'tv_5', 'tmdb_5'}
+page = client.get('/movie/tv_5').text
+assert all(t in page for t in ('Show 5', '2021', '3 seasons', 'Created by', 'Maker', 'Showflix', 'Sci-Fi, Fantasy, Drama')) and 'Directed by' not in page
+page = client.get('/movie/tv_5/cast').text
+assert '<span>A, B</span>' in page and page.count('<strong>') == m.CAST_LIMIT and f'The first {m.CAST_LIMIT} of {m.CAST_LIMIT + 1} people' in page
+page = client.get('/my-movies').text
+assert '"/movie/tv_5"' in page and '<span class="badge">Series</span>' in page and '"/movie/tmdb_5"' not in page
+asked.clear()
+page = client.get('/series').text
+heads = m.re.findall(r'<h2[^>]*>([^<]+)</h2>', page)
+assert heads[1:4] == ['Top picks for you', 'Because you liked Show 5', 'Trending this week'] and heads[-1] == 'Highest rated' and 'Popular in Sci-Fi &amp; Fantasy' in heads, heads
+assert '/movie/tmdb_' not in page and not {'/movie/tv_1"', '/movie/tv_2"', '/movie/tv_5"'} & set(m.re.findall(r'/movie/tv_\d+"', page))   # no movies, talk shows, reality, or what was liked already
+assert all(p['without_genres'] == '10763,10764,10766,10767' for p in asked['/discover/tv']) and set(m.recommendations_cache[18]) == {'tv'}
+with m.app.test_request_context('/'):
+    m.session['user_id'] = 18
+    m.recommendations_cache.clear()
+    m.pick_home_genres, real_pick = lambda taste, day: ['Western'], m.pick_home_genres
+    assert 'Popular in Western' in [s['title'] for s in m.build_home_sections('tv')]
+    m.pick_home_genres = real_pick
 with client.session_transaction() as s:
     s['user_id'] = 15
 

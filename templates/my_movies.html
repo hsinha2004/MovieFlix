@@ -1,10 +1,8 @@
 {% extends 'base.html' %}
 {% from '_ui.html' import movie_card %}
-{% block title %}My movies{% endblock %}
+{% block title %}My list{% endblock %}
 {% block head %}
     <style>
-        .lists { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 12px; }
-        .lists span { margin-left: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
         .tip { max-width: 60ch; margin: 16px 0 24px; color: var(--ink-2); }
         .grid + .tip { margin: 28px 0 0; }
         .card .why { min-height: 0; }
@@ -17,34 +15,34 @@
 {% endblock %}
 {% block content %}
     <div class="page">
-        <h1>My movies</h1>
-        <nav class="lists" aria-label="My movies">
+        <h1>My list</h1>
+        <nav class="lists" aria-label="My list">
             {% for name in counts %}
             <a class="nav-link" href="{{ url_for('my_movies', show=name) }}"{% if name == show %} aria-current="page"{% endif %}>{{ name|capitalize }} <span>{{ counts[name] }}</span></a>
             {% endfor %}
         </nav>
         {% if counts[show] %}
-        <p class="tip">{% if show == 'rated' %}Open a movie to change its stars.{% else %}Changed your mind? Press the {{ 'heart' if show == 'liked' else 'cross' }} again to take it back.{% endif %}</p>
+        <p class="tip">{% if show == 'rated' %}Open a title to change its stars.{% else %}Changed your mind? Press the {{ 'heart' if show == 'liked' else 'cross' }} again to take it back.{% endif %}</p>
         {% if movies %}
         <div class="grid">
             {% for movie in movies %}
             {% set my = mine[movie.imdb_id] %}
-            {% if show == 'rated' %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px', why='You gave it %s star%s'|format(my, '' if my == 1 else 's')) }}
-            {% else %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px', react=true, mine=my) }}{% endif %}
+            {% if show == 'rated' %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px', why='You gave it %s star%s'|format(my, '' if my == 1 else 's'), badge=true) }}
+            {% else %}{{ movie_card(movie, '(max-width: 767px) 45vw, 200px', react=true, mine=my, badge=true) }}{% endif %}
             {% endfor %}
         </div>
         {% endif %}
-        {% if missing %}<p class="tip">{{ missing }} movie{{ '' if missing == 1 else 's' }} didn't load in time. Reload the page to try again.</p>{% endif %}
-        {% if older %}<a class="btn btn-quiet older" href="{{ url_for('my_movies', show=show, before=older) }}">Older movies</a>{% endif %}
+        {% if missing %}<p class="tip">{{ missing }} title{{ '' if missing == 1 else 's' }} didn't load in time. Reload the page to try again.</p>{% endif %}
+        {% if older %}<a class="btn btn-quiet older" href="{{ url_for('my_movies', show=show, before=older) }}">Older titles</a>{% endif %}
         {% else %}
         <div class="none">
             {% if show == 'liked' %}<h2>No likes yet</h2>
-            <p class="tip">Like a movie and it shows up here.</p>
+            <p class="tip">Like a movie or series and it shows up here.</p>
             {% elif show == 'passed' %}<h2>No passes yet</h2>
-            <p class="tip">Pass on a movie and it shows up here, in case you change your mind.</p>
+            <p class="tip">Pass on a movie or series and it shows up here, in case you change your mind.</p>
             {% else %}<h2>No ratings yet</h2>
-            <p class="tip">Open a movie you've seen and give it stars.</p>{% endif %}
-            {% if show == 'rated' %}<a class="btn" href="{{ url_for('search') }}">Find a movie</a>{% else %}<a class="btn" href="{{ url_for('swipe') }}">Discover movies</a>{% endif %}
+            <p class="tip">Open a movie or series you've seen and give it stars.</p>{% endif %}
+            {% if show == 'rated' %}<a class="btn" href="{{ url_for('search') }}">Search titles</a>{% else %}<a class="btn" href="{{ url_for('swipe') }}">Discover movies</a>{% endif %}
         </div>
         {% endif %}
     </div>
