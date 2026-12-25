@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% from '_ui.html' import deck, still, taste_bars %}
-{% block title %}Find your next movie{% endblock %}
+{% block title %}Find your next movie or series{% endblock %}
 {% block head %}
-    <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests what to watch next.">
+    <meta name="description" content="Say yes or no to a few movies and MovieFlix suggests movies and series to watch next.">
     <style>
         .landing { display: grid; gap: 24px clamp(40px, 7vw, 112px); padding: 64px var(--gutter) 40px; }
         .landing h1 { font-size: clamp(2.5rem, 6.8vw, 6rem); line-height: .95; }
@@ -21,12 +21,13 @@
         .liked .poster { flex: 1 1 0; min-width: 0; max-width: 108px; }
         @media (max-width: 899px) {
             .landing .lead { font-size: var(--t-base); }
-            .landing .deck { --deck-w: clamp(150px, calc((100dvh - 440px) * 2 / 3), 300px); }
+            .landing .deck { --deck-w: clamp(130px, calc((100dvh - 480px) * 2 / 3), 300px); }
             .landing .taste { --row: 1.875rem; }
         }
         @media (min-width: 900px) {
             .landing { grid-template: auto auto 1fr / minmax(0, 1fr) minmax(340px, 400px); align-items: start; min-height: min(100dvh, 1000px); padding-top: 88px; }
             .landing > .intro { padding-top: 24px; }
+            .landing h1 { font-size: clamp(3.25rem, (100vw - 640px) / 10.7, 6rem); }  /* two lines beside the cards, so Create account stays on the first screen */
             .landing > .try { grid-area: 1 / 2 / -1 / 2; }
             .landing > :not(.try, .film-still) { grid-column: 1; }
             .landing .lead { margin-top: 24px; }
@@ -41,7 +42,7 @@
         <div class="film-still still dim{% if loop.first %} on{% endif %}" data-id="{{ movie.imdb_id }}"{% if not loop.first %} hidden{% endif %}>{{ still(movie.backdrop, loading='eager' if loop.first else 'lazy') }}</div>
         {% endfor %}
         <div class="intro">
-            <h1>Find your next movie by saying yes or no</h1>
+            <h1>Find your next movie or series by saying yes or no</h1>
             <p class="lead">{% if movies %}Try it on this week's trending movies and watch your taste take shape.{% else %}Like or pass on a few movies, and MovieFlix works out what you enjoy.{% endif %}</p>
         </div>
         {% if movies %}
