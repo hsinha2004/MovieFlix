@@ -6,6 +6,7 @@ import random
 import re
 import sqlite3
 import requests
+import secrets
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -18,7 +19,7 @@ http_session.mount('https://', HTTPAdapter(max_retries=retries))
 http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
 
 from functools import lru_cache
-from itertools import zip_longest
+from itertools import combinations, product, zip_longest
 from datetime import date, datetime, timedelta
 import time
 
@@ -449,16 +450,20 @@ def movie_id_error(imdb_id):
         return jsonify({'success': False, 'error': "We can't load that movie right now"}), 503
     return None
 
+def keep_card(conn, imdb_id):
+    """Save a title that was on screen, so showing it again needs no TMDB call. No 'Cast', so the movie page still fetches the rest."""
+    if card := formatted_movie_cache.get(imdb_id):
+        conn.execute("INSERT OR IGNORE INTO movie_cache (imdb_id, details, timestamp) VALUES (?, ?, ?)", (imdb_id, json.dumps(
+            {'Title': card['title'], 'Poster': card['poster'], 'Backdrop': card['backdrop'], 'imdbRating': card['rating'],
+             'Year': card['year'], 'Plot': card['overview'], 'Genre': ', '.join(card['genres'])}), int(time.time())))
+
 def set_reaction(user_id, imdb_id, action):
     """Save 'like', 'dislike' or 'skip', or 'undo' to remove it. Replaces earlier reactions, so repeats never count twice."""
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("DELETE FROM preferences WHERE user_id = ? AND imdb_id = ?", (user_id, imdb_id))
         if action != 'undo':
             conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, ?, ?)", (user_id, imdb_id, action))
-            if card := formatted_movie_cache.get(imdb_id):  # so My movies needs no TMDB call. No 'Cast', so the movie page still fetches the rest
-                conn.execute("INSERT OR IGNORE INTO movie_cache (imdb_id, details, timestamp) VALUES (?, ?, ?)", (imdb_id, json.dumps(
-                    {'Title': card['title'], 'Poster': card['poster'], 'Backdrop': card['backdrop'], 'imdbRating': card['rating'],
-                     'Year': card['year'], 'Plot': card['overview'], 'Genre': ', '.join(card['genres'])}), int(time.time())))
+            keep_card(conn, imdb_id)  # for My list
     save_taste(user_id, imdb_id)
     recommendations_cache.pop(user_id, None)
 
@@ -467,7 +472,7 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
     all_movies = []
     try:
         # Randomize pages to get different popular movies
-        data = tmdb_get("/discover/movie", **{'sort_by': 'popularity.desc', 'vote_count.gte': 500, 'page': random.randint(1, 10)})
+        data = tmdb_cached("/discover/movie", **{'sort_by': 'popularity.desc', 'vote_count.gte': 500, 'page': random.randint(1, 10)})
         if data:
             tmdb_movies = data.get('results', [])
             for movie in tmdb_movies:
@@ -759,6 +764,11 @@ def init_db():
                          imdb_id TEXT,
                          rating INTEGER)''')
         conn.execute('CREATE TABLE IF NOT EXISTS login_attempts (username TEXT COLLATE NOCASE, at INTEGER)')
+        # Movie night. films: what the room votes on, NULL before that. past: films of earlier rounds. winner: NULL until the votes are in
+        conn.execute('CREATE TABLE IF NOT EXISTS services (user_id INTEGER PRIMARY KEY, ids TEXT)')
+        conn.execute("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, host INTEGER, films TEXT, past TEXT DEFAULT '[]', winner TEXT, created INTEGER)")
+        conn.execute('CREATE TABLE IF NOT EXISTS room_members (code TEXT, user_id INTEGER, PRIMARY KEY (code, user_id))')
+        conn.execute('CREATE TABLE IF NOT EXISTS room_votes (code TEXT, user_id INTEGER, imdb_id TEXT, liked INTEGER, PRIMARY KEY (code, user_id, imdb_id))')
         # Tastes saved before a genre was added get a 0 for it. Without this they no longer fit and would be ignored
         for rowid, values in conn.execute("SELECT rowid, q_values FROM q_table_users").fetchall():
             q = json.loads(values)
@@ -861,7 +871,7 @@ def login():
                 session.permanent = True
                 session['user_id'] = user[0]
                 session['username'] = user[2]
-                return redirect(url_for('home'))
+                return after_sign_in()
         flash('Invalid username or password.', 'error')
     return render_template('login.html')
 
@@ -885,7 +895,7 @@ def register():
                 session.permanent = True
                 session['user_id'] = created.lastrowid
                 session['username'] = username
-                return redirect(url_for('home'))
+                return after_sign_in()
             flash("That username is taken. Choose another, or sign in if it's yours.", 'error')
     return render_template('register.html')
 
@@ -1144,6 +1154,288 @@ def movie_cast(imdb_id):
         return render_template('error.html', title="We can't show that cast",
                                message="The link may be wrong, or our movie source may be busy. Try again in a few minutes."), 404
     return render_template('cast.html', movie=movie, imdb_id=imdb_id, cast=cast[:CAST_LIMIT], total=len(cast))
+
+# TMDB's ids of the streaming services in India that people can tick
+# shortcut: a fixed list, and a service that merges gets a new id (JioHotstar did); then change it here, from TMDB's /watch/providers/movie
+SERVICES = {8: 'Netflix', 119: 'Prime Video', 2336: 'JioHotstar', 232: 'Zee5', 237: 'Sony Liv', 561: 'Lionsgate Play', 11: 'MUBI', 350: 'Apple TV'}
+STREAMING = ('flatrate', 'free', 'ads')  # not films to rent or buy
+ROOM_FILMS = 10
+ROOM_CHOICE = 40    # unseen films to pick those from
+ROOM_SECONDS = 5    # for the lists of films, and as long again to look up who can stream them: the free web host answers one visitor at a time
+ROOM_PEOPLE = 10
+ROOMS_PER_HOST = 5
+ROOM_LIFE = 7 * 86400
+
+def listed(names):
+    """'Ana', 'Ana and Ben' or 'Ana, Ben and Cy'."""
+    return ' and '.join(filter(None, [', '.join(names[:-1]), names[-1]]))
+
+def get_services(user_ids):
+    """The streaming services each of these users ticked, as {user_id: {8, 119}}."""
+    with sqlite3.connect(DB_PATH) as conn:
+        saved = dict(conn.execute(f"SELECT user_id, ids FROM services WHERE user_id IN ({','.join('?' * len(user_ids))})", user_ids))
+    return {user_id: SERVICES.keys() & json.loads(saved.get(user_id, '[]')) for user_id in user_ids}
+
+def save_services(user_id):
+    ticked = [i for i in SERVICES if str(i) in request.form.getlist('service')]
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("INSERT OR REPLACE INTO services (user_id, ids) VALUES (?, ?)", (user_id, json.dumps(ticked)))
+
+def shared_services(groups, missing=0):
+    """Every smallest set of services that serves all these people, or all but `missing` of them. A film on every service of one
+    such set is a film they can all stream: with {Netflix, Prime} and {Prime, Zee5} that is Prime, or Netflix and Zee5."""
+    found = []
+    ticked = sorted(set().union(*groups))
+    for size in range(len(ticked) + 1):
+        for some in map(set, combinations(ticked, size)):
+            if sum(not group & some for group in groups) <= missing and not any(smaller <= some for smaller in found):
+                found.append(some)
+    return [tuple(sorted(some)) for some in found]
+
+def rank_for_group(films, tastes, seen):
+    """Best first for everybody: the average of their scores plus the lowest one, so a film one person would hate drops.
+    Films somebody has seen come last."""
+    scores = {}
+    for taste in tastes or [np.zeros(VECTOR_LEN)]:
+        for score, film in _score_candidates(films, taste):
+            scores.setdefault(film['imdb_id'], []).append(score)
+    return sorted((f for f in films if f['imdb_id'] in scores),
+                  key=lambda f: (f['imdb_id'] in seen, -np.mean(scores[f['imdb_id']]) - min(scores[f['imdb_id']])))
+
+def streamed_on(imdb_id):
+    """Those of SERVICES that have this film in India."""
+    region = ((tmdb_cached(tmdb_path(imdb_id) + '/watch/providers') or {}).get('results') or {}).get('IN', {})
+    return SERVICES.keys() & {p['provider_id'] for kind in STREAMING for p in region.get(kind, [])}
+
+def find_room_films(user_ids, past):
+    """Films for these people to vote on, best first, as [{'id', 'on': {user_id: which of their services have it}}]. First those everyone
+    can stream. Only when these run out come films that all but one can stream, then all but two. Who ticked no service limits nothing."""
+    ticked = {user_id: services for user_id, services in get_services(user_ids).items() if services}
+    groups = list(ticked.values())
+    tastes = [np.sum(q, axis=0) for q in map(load_user_q_values, user_ids) if q]
+    together = sum((t[:len(GENRES)] / max(1, np.abs(t[:len(GENRES)]).max()) for t in tastes), np.zeros(len(GENRES)))
+    top_genres = '|'.join(str(GENRE_IDS[GENRES[i]]) for i in np.argsort(-together)[:3] if together[i] > 0)
+    seen = set().union(*map(get_seen_ids, user_ids))
+    with sqlite3.connect(DB_PATH) as conn:
+        passed = {row[0] for row in conn.execute(f"SELECT imdb_id FROM preferences WHERE action = 'dislike' AND user_id IN ({','.join('?' * len(user_ids))})", user_ids)}
+    exclude = passed | set(past)
+
+    films, on, started = [], {}, time.time()
+    for missing in range(max(1, len(groups))):
+        pool, ended = {}, set()
+        for genres, page, some in product(dict.fromkeys((top_genres, '')), range(1, 6), shared_services(groups, missing)):
+            if len(pool.keys() - seen) >= ROOM_CHOICE or time.time() - started > ROOM_SECONDS:
+                break
+            if (genres, some) in ended:
+                continue
+            params = {'sort_by': 'popularity.desc', 'vote_count.gte': 100, 'vote_average.gte': MIN_RATING, 'page': page}
+            if genres:
+                params['with_genres'] = genres
+            if some:  # a comma means on all of them
+                params.update(watch_region='IN', with_watch_providers=','.join(map(str, some)), with_watch_monetization_types='|'.join(STREAMING))
+            found = (tmdb_cached('/discover/movie', **params) or {}).get('results', [])
+            if len(found) < 20:
+                ended.add((genres, some))
+            for m in _stories(found):
+                if adopt(m) not in exclude:
+                    pool[m['imdb_id']] = m
+                    on.setdefault(m['imdb_id'], set()).update(some)
+        for card in _take_movies(rank_for_group(list(pool.values()), tastes, seen), ROOM_CHOICE, exclude):
+            if len(films) >= ROOM_FILMS:
+                break
+            services = on[card['imdb_id']]
+            if missing:  # found by the services of some people: ask who else has it, as the card names those who don't
+                asked = time.time() - started < 2 * ROOM_SECONDS and streamed_on(card['imdb_id'])
+                if not asked:
+                    continue  # no answer: a film less beats a card that may be wrong
+                services |= asked
+            films.append({'id': card['imdb_id'], 'on': {user_id: sorted(theirs & services) for user_id, theirs in ticked.items()}})
+        if len(films) >= ROOM_FILMS:
+            break
+    return sorted(films, key=lambda f: list(f['on'].values()).count([]))
+
+def streaming_note(film, people):
+    """Who can stream this film of a room, for its card: ("Ben can't stream this", 'Ana: Netflix'). Empty when nobody ticked a service."""
+    on = {p['name']: film['on'][str(p['id'])] for p in people if str(p['id']) in film['on']}  # as it was when the films were found
+    have, lack = [name for name in on if on[name]], [name for name in on if not on[name]]
+    if not on:
+        return '', ''
+    can = f"{listed(lack)} can't stream this" if lack else f"{'Everyone' if len(on) == len(people) else listed(have)} can stream this"
+    return can, ', '.join(f"{name}: {service_names(on[name])}" for name in have)
+
+def service_names(ids):
+    return ' or '.join(name for i, name in SERVICES.items() if i in ids)
+
+def get_room(code):
+    """The room with this code and the people in it, or None. Its phase is 'lobby', then 'vote', then 'winner'."""
+    with sqlite3.connect(DB_PATH) as conn:
+        found = conn.execute("SELECT host, films, past, winner FROM rooms WHERE code = ? AND created > ?", (code, int(time.time()) - ROOM_LIFE)).fetchone()
+        people = conn.execute("""SELECT user_id, username, (SELECT COUNT(*) FROM room_votes v WHERE v.code = m.code AND v.user_id = m.user_id)
+                                 FROM room_members m JOIN users ON users.id = m.user_id WHERE m.code = ? ORDER BY m.rowid""", (code,)).fetchall()
+    if not found or not people:
+        return None
+    host, films, past, winner = found
+    services = get_services([p[0] for p in people])
+    people = [{'id': user_id, 'name': name, 'votes': votes, 'services': services[user_id]} for user_id, name, votes in people]
+    room = {'code': code, 'host': host, 'films': json.loads(films or '[]'), 'past': json.loads(past), 'winner': winner, 'people': people,
+            'phase': 'lobby' if films is None else 'vote' if winner is None else 'winner',
+            'host_name': next((p['name'] for p in people if p['id'] == host), '')}
+    room['me'] = next((p for p in people if p['id'] == session.get('user_id')), None)
+    room['key'] = f"{room['phase']}-{len(room['past'])}"  # changes when everyone's page has to
+    done = sum(p['votes'] >= len(room['films']) for p in people)
+    room['status'] = (f"{done} of {len(people)} {'person is' if len(people) == 1 else 'people are'} done" if room['phase'] == 'vote' else
+                      f"{len(people)} people are here" if len(people) > 1 else "Only you so far. Share the link.")
+    return room
+
+def delete_room(conn, code):
+    for table in ('rooms', 'room_members', 'room_votes'):
+        conn.execute(f"DELETE FROM {table} WHERE code = ?", (code,))
+
+def count_votes(conn, code, early=False):
+    """Once everyone judged every film, or right now for `early`, name the winner: most likes, and on a tie the film higher in the list. '' when nobody liked any."""
+    films = [f['id'] for f in json.loads(conn.execute("SELECT films FROM rooms WHERE code = ?", (code,)).fetchone()[0])]
+    people = conn.execute("SELECT COUNT(*) FROM room_members WHERE code = ?", (code,)).fetchone()[0]
+    votes = conn.execute("SELECT imdb_id, liked FROM room_votes WHERE code = ?", (code,)).fetchall()
+    if early or len(votes) >= people * len(films):
+        likes = [imdb_id for imdb_id, liked in votes if liked]
+        conn.execute("UPDATE rooms SET winner = ? WHERE code = ? AND winner IS NULL", (max(films, key=likes.count) if likes else '', code))
+
+def room_closed():
+    return render_template('error.html', title="This room is closed",
+                           message="The host closed it, it is older than a week, or the link is wrong."), 404
+
+def after_sign_in():
+    """Home, or the room whose link brought this visitor here."""
+    code = session.pop('invited', None)
+    return redirect(url_for('room', code=code) if code and get_room(code) else url_for('home'))
+
+@app.route('/movie-night', methods=['GET', 'POST'])
+@login_required
+def movie_night():
+    """Start a room, or go back to one."""
+    user_id = session['user_id']
+    if request.method == 'POST':
+        save_services(user_id)
+        code, now = secrets.token_hex(6), int(time.time())
+        with sqlite3.connect(DB_PATH) as conn:
+            for (old,) in conn.execute("SELECT code FROM rooms WHERE created <= ?", (now - ROOM_LIFE,)).fetchall():
+                delete_room(conn, old)
+            opened = conn.execute("INSERT INTO rooms (code, host, created) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM rooms WHERE host = ?) < ?",
+                                  (code, user_id, now, user_id, ROOMS_PER_HOST)).rowcount
+            if opened:
+                conn.execute("INSERT INTO room_members (code, user_id) VALUES (?, ?)", (code, user_id))
+        if opened:
+            return redirect(url_for('room', code=code))
+        flash(f"You already have {ROOMS_PER_HOST} rooms open. Close one first.", 'error')
+    with sqlite3.connect(DB_PATH) as conn:
+        codes = [row[0] for row in conn.execute("SELECT code FROM room_members WHERE user_id = ? ORDER BY rowid DESC", (user_id,))]
+    return render_template('movie_night.html', services=SERVICES, mine=get_services([user_id])[user_id], rooms=list(filter(None, map(get_room, codes))),
+                           listed=listed, film=next((m for m in get_landing_movies() if m['backdrop']), None))
+
+@app.route('/room/<code>')
+def room(code):
+    """One page for joining, waiting, voting and the winner. Opening it never joins: chat apps open links too, to preview them."""
+    room = get_room(code)
+    if not room:
+        return room_closed()
+    if 'user_id' not in session:
+        session['invited'] = code
+        flash(f"{room['host_name']} invited you to a movie night. Create an account or sign in to join.", 'success')
+        return redirect(url_for('register'))
+    me, cards, winner = room['me'], [], None
+    if me and room['phase'] == 'vote':
+        with sqlite3.connect(DB_PATH) as conn:
+            judged = {row[0] for row in conn.execute("SELECT imdb_id FROM room_votes WHERE code = ? AND user_id = ?", (code, me['id']))}
+        films = {f['id']: f for f in room['films'] if f['id'] not in judged}
+        cards = [{**card, 'streams': streaming_note(films[card['imdb_id']], room['people'])} for card in (get_cards(list(films)) if films else [])]
+    elif me and room['winner']:
+        with sqlite3.connect(DB_PATH) as conn:
+            likes = conn.execute("SELECT COUNT(*) FROM room_votes WHERE code = ? AND imdb_id = ? AND liked", (code, room['winner'])).fetchone()[0]
+        on = next(f['on'] for f in room['films'] if f['id'] == room['winner'])
+        winner = {**(get_cards([room['winner']]) or [{'title': "We can't load the film right now"}])[0], 'imdb_id': room['winner'], 'likes': likes,
+                  'where': on and [(p['name'], service_names(on.get(str(p['id']), [])) or ('not on their services' if str(p['id']) in on else "didn't pick any services"))
+                                   for p in room['people']]}
+    response = make_response(render_template('room.html', room=room, cards=cards, winner=winner, services=SERVICES, service_names=service_names,
+        mine=get_services([session['user_id']])[session['user_id']], full=len(room['people']) >= ROOM_PEOPLE, listed=listed,
+        nothing_shared=all([] in f['on'].values() for f in room['films']),
+        film=next((m for m in get_landing_movies() if m['backdrop']), None) if not winner else None))
+    response.headers['Cache-Control'] = 'no-store'  # Back must not deal cards that were judged already
+    return response
+
+@app.route('/room/<code>/state')
+@login_required
+def room_state(code):
+    """What every open room page asks for, again and again: has something changed?"""
+    room = get_room(code)
+    if not room or not room['me']:
+        return jsonify({'error': 'Not in this room'}), 404
+    return jsonify({'key': room['key'], 'status': room['status'], 'people': render_template('room_people.html', room=room, service_names=service_names)})
+
+@app.route('/room/<code>/<action>', methods=['POST'])
+@login_required
+def room_action(code, action):
+    """Everything people do in a room. What someone may not do, or not any more, changes nothing and shows them the room as it is now."""
+    room = get_room(code)
+    if not room:
+        return room_closed()
+    me, phase = room['me'], room['phase']
+    host = me and me['id'] == room['host']
+    here = redirect(url_for('room', code=code))
+
+    if action == 'vote':
+        imdb_id, vote = request.form.get('imdb_id'), request.form.get('action')
+        if not me or phase != 'vote' or vote not in ('like', 'dislike', 'undo') or imdb_id not in [f['id'] for f in room['films']]:
+            return jsonify({'success': False, 'error': "That vote doesn't count"}), 409
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("DELETE FROM room_votes WHERE code = ? AND user_id = ? AND imdb_id = ?", (code, me['id'], imdb_id))
+            if vote != 'undo':
+                conn.execute("INSERT INTO room_votes (code, user_id, imdb_id, liked) VALUES (?, ?, ?, ?)", (code, me['id'], imdb_id, vote == 'like'))
+            count_votes(conn, code)
+        return jsonify({'success': True, 'movies': []})
+
+    if action == 'join' and not me:
+        if phase != 'lobby':
+            return here
+        save_services(session['user_id'])
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("INSERT INTO room_members (code, user_id) SELECT ?, ? WHERE (SELECT COUNT(*) FROM room_members WHERE code = ?) < ?",
+                         (code, session['user_id'], code, ROOM_PEOPLE))
+    elif action == 'services' and me and phase == 'lobby':
+        save_services(me['id'])
+        flash("Your services are saved.", 'success')
+    elif action == 'find' and host and phase == 'lobby':
+        if len(room['people']) < 2:
+            flash("Share the link first. A movie night needs at least two people.", 'error')
+            return here
+        films = find_room_films([p['id'] for p in room['people']], room['past'])
+        if not films:
+            flash("We couldn't find films right now. Try again in a few minutes.", 'error')
+            return here
+        with sqlite3.connect(DB_PATH) as conn:
+            for film in films:
+                keep_card(conn, film['id'])
+            conn.execute("UPDATE rooms SET films = ? WHERE code = ? AND films IS NULL", (json.dumps(films), code))
+    elif action == 'finish' and host and phase == 'vote':
+        with sqlite3.connect(DB_PATH) as conn:
+            count_votes(conn, code, early=True)
+    elif action == 'reset' and host and phase != 'lobby':
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE rooms SET films = NULL, winner = NULL, past = ? WHERE code = ?", (json.dumps(room['past'] + [f['id'] for f in room['films']]), code))
+            conn.execute("DELETE FROM room_votes WHERE code = ?", (code,))
+    elif action == 'leave' and me:
+        who = request.form.get('who', me['id'], type=int)
+        if who != me['id'] and not host:
+            return here
+        with sqlite3.connect(DB_PATH) as conn:
+            if who == room['host']:
+                delete_room(conn, code)
+            else:
+                conn.execute("DELETE FROM room_members WHERE code = ? AND user_id = ?", (code, who))
+                conn.execute("DELETE FROM room_votes WHERE code = ? AND user_id = ?", (code, who))
+                if phase == 'vote':
+                    count_votes(conn, code)  # they may have been the last one everybody waited for
+        return redirect(url_for('movie_night')) if who == me['id'] else here
+    return here
 
 init_db()
 

@@ -87,7 +87,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .panel { padding: 20px 22px 22px; border-radius: 8px; background: color-mix(in srgb, var(--case) 94%, transparent); }
 .film .btn-quiet { background: var(--case); border-color: transparent; }
 .film .btn-quiet:hover { background: var(--hair); }
-:root:has(.film) .flash { margin-top: 80px; }
+:root:has(.film) main > .flash { margin-top: 80px; }
 
 /* The card that says why a movie is for you */
 .why { width: fit-content; padding: 5px 12px; border-radius: 4px; background: var(--like); color: var(--on-like); font-weight: 650; }
@@ -100,7 +100,12 @@ a { color: inherit; text-underline-offset: .2em; }
 :root:has(.film) .header { position: absolute; inset: 0 0 auto; z-index: 20; background: none; }
 .logo { font-stretch: 70%; font-weight: 800; font-size: var(--t-xl); line-height: 44px; text-decoration: none; }
 .nav { display: flex; gap: 24px; margin-right: auto; }
-@media (min-width: 768px) and (max-width: 899px) { .header, .nav { gap: 16px; } }  /* leaves the search box room for a word */
+.search-link { display: none; place-items: center; width: 44px; height: 44px; }
+@media (min-width: 768px) and (max-width: 999px) {  /* six links leave no room for a search box */
+    .header, .nav { gap: 16px; }
+    .has-tabs .header-search { display: none; }
+    .search-link { display: grid; }
+}
 .nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: none; cursor: pointer; }
 .nav-link:hover { text-decoration: underline; }
 @media (min-width: 48em) { .nav-link { white-space: nowrap; } }
@@ -114,6 +119,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .header form { margin: 0; }
 .tabbar { display: none; }
 .credits { display: flex; align-items: center; gap: 12px; padding: 20px var(--gutter); border-top: 1px solid var(--hair); font-size: var(--t-sm); color: var(--ink-2); }
+.credits a { padding-block: 16px; margin-block: -16px; }  /* a small logo, but easy to hit */
 .credits img { height: 12px; }
 
 .toast { opacity: 0; pointer-events: none; transition: opacity .15s; position: fixed; left: 50%; bottom: calc(24px + var(--tabbar)); translate: -50%; z-index: 30; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; background: var(--ink); color: var(--wall); border-radius: 6px; font-weight: 600; box-shadow: var(--shadow); }
@@ -193,8 +199,9 @@ a { color: inherit; text-underline-offset: .2em; }
 @media (max-width: 767px) {
     :root { --t-xl: 1.5rem; }
     :root:has(.has-tabs) { --tabbar: calc(24px + 2.25rem + env(safe-area-inset-bottom, 0px)); }
-    .has-tabs .nav, .has-tabs .header-search { display: none; }
-    .header { justify-content: space-between; padding-block: 4px; }
+    .has-tabs .nav a:not(.night-link), .has-tabs .header-search { display: none; }  /* Movie night is the one link that the tab bar doesn't have */
+    .has-tabs .nav { margin: 0 0 0 auto; }
+    .header { justify-content: space-between; gap: 16px; padding-block: 4px; }
     /* 4.2vw: with very large text the six labels stop growing where they would touch */
     .tabbar { color-scheme: dark; view-transition-name: tabbar; position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(6, auto); height: var(--tabbar); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--case); border-top: 1px solid var(--hair); }
     .tabbar a { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: min(var(--t-sm), 4.2vw); white-space: nowrap; font-weight: 600; color: var(--ink-2); text-decoration: none; }
@@ -239,3 +246,81 @@ a { color: inherit; text-underline-offset: .2em; }
 main:has(> .message) { display: grid; }
 .message { display: grid; justify-items: start; align-content: center; gap: 14px; min-height: 60dvh; max-width: calc(640px + 2 * var(--gutter)); }
 .message .btn { margin-top: 8px; }
+
+/* The page around the deck: Discover, and the vote on a movie night */
+.discover { display: grid; gap: 24px 56px; padding: 16px var(--gutter) 32px; }
+@media (max-width: 999px) {
+    .discover .taste { order: -1; --row: 1.5rem; --rows: 3; display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: baseline; }
+    .discover .taste h2 { font-size: var(--t-lg); }
+    .discover .taste-list { grid-column: 1 / -1; order: 1; margin-top: 4px; }
+    .discover .taste-list li { font-size: var(--t-sm); }
+    .discover .taste-bar { height: 8px; }
+    .discover .taste-note:empty::before { content: '\200b'; }  /* keeps its line, so the first swipe moves nothing */
+    .discover .taste-note { min-height: 0; margin: 0; font-size: var(--t-sm); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 767px) {
+    .discover { padding-block: 0 24px; gap: 14px; }
+    .discover .deck { --deck-w: clamp(110px, calc((100dvh - 448px) * 2 / 3), 320px); gap: 14px; }
+    .discover .deck-buttons { margin-top: 12px; }
+}
+@media (max-width: 767px) and (max-height: 640px) {  /* short phones: two bars fewer, so the buttons stay on screen */
+    .discover .taste { --rows: 1; }
+    .discover .deck { --deck-w: clamp(96px, calc((100dvh - 400px) * 2 / 3), 320px); }
+}
+@media (max-width: 767px) and (min-height: 780px) {  /* tall phones have room for the plot */
+    .discover .deck { --deck-w: clamp(140px, calc((100dvh - 508px) * 2 / 3), 320px); }
+    .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; min-height: 3.1em; }
+}
+@media (min-width: 768px) {
+    .discover .deck { grid-template-columns: auto minmax(0, 1fr); gap: clamp(64px, 5vw, 72px); align-items: center; justify-items: start; --deck-w: clamp(200px, min((100dvh - 218px) * 2 / 3, 27vw), 480px); }
+    .discover .deck-info { align-self: end; }  /* the buttons stay put whatever the title length */
+    .discover .deck-info, .discover .deck-info .facts { text-align: left; justify-content: flex-start; }
+    .discover .deck-info h2 { font-size: clamp(2rem, 1.2rem + 2.5vw, 3.5rem); -webkit-line-clamp: 3; }
+    .discover .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 16px; max-width: 60ch; }
+    .discover .deck-buttons { margin: 24px 0 0; }
+    .discover .deck-hint { display: block; margin-top: 14px; font-size: var(--t-sm); color: var(--ink-2); }
+}
+@media (min-width: 1000px) {
+    .discover { grid-template-columns: minmax(0, 1fr) 300px; align-items: center; min-height: calc(100dvh - 178px); }
+    .discover .taste { padding: 20px 22px; border-radius: 8px; background: var(--case); }
+}
+@media (min-width: 540px) and (max-height: 500px) {  /* phone held sideways: poster beside the buttons, all on one screen */
+    .discover { padding-top: 6px; }
+    .discover .taste { order: 1; }
+    .discover .deck { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 36px; --deck-w: max(110px, calc((100dvh - var(--tabbar) - 134px) * 2 / 3)); }
+    .discover .deck-info h2 { font-size: var(--t-xl); -webkit-line-clamp: 2; }
+    .discover .overview, .discover .deck-hint { display: none; }
+    .discover .deck-buttons { margin-top: 14px; }
+}
+@media (hover: none) { .discover .deck-hint { display: none; } }
+
+/* Movie night */
+.night { display: grid; align-content: center; gap: 20px clamp(32px, 6vw, 96px); min-height: calc(100dvh - 90px - var(--tabbar)); padding: 5.5rem var(--gutter) 32px; }
+.night-head p { margin-top: 12px; max-width: 52ch; }
+.night .btn { margin-top: 18px; }
+.night .actions .btn { margin-top: 0; }
+.night form { margin: 0; }
+.night .btn-quiet { background: none; border-color: var(--line); }
+.services legend { padding: 0; font-stretch: 70%; font-weight: 800; font-size: var(--t-xl); line-height: 1; }
+.services > p { margin: 10px 0 14px; max-width: 60ch; }
+.services > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); gap: 8px; }
+.services label { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 8px; border: 2px solid var(--line); border-radius: 6px; font-weight: 600; line-height: 1.25; cursor: pointer; }
+.services label:hover { border-color: var(--ink); }
+.services label:has(:checked) { border-color: var(--action); background: var(--hair); }
+.services input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--action); }
+.night-rooms a { display: grid; padding: 10px 0; text-decoration: none; }
+.night-rooms a:hover strong { text-decoration: underline; }
+.night-rooms li + li, .people li + li { border-top: 1px solid var(--hair); }
+.people > p { margin-top: 6px; color: var(--ink-2); }
+.people ul { margin-top: 10px; }
+.people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 6px 0; }
+.people form { margin: 0; }
+.people li > span { min-width: 0; overflow-wrap: anywhere; }
+.people-note { display: block; color: var(--ink-2); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) {
+    .night { grid-template-columns: minmax(0, 1fr) minmax(0, 460px); align-items: center; }
+    .night > form.panel { grid-column: 2; }
+    .night > .people { grid-area: 1 / 2 / span 3; }
+    .night > .night-rooms { grid-column: 1; grid-row: 2; }
+    .night > .night-rooms ~ *, .night:has(.night-rooms) > form.panel { grid-row: 1 / span 2; }
+}

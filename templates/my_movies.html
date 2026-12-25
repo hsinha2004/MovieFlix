@@ -24,6 +24,7 @@
         {% if counts[show] %}
         <p class="tip">{% if show == 'rated' %}Open a title to change its stars.{% else %}Changed your mind? Press the {{ 'heart' if show == 'liked' else 'cross' }} again to take it back.{% endif %}</p>
         {% if movies %}
+        <h2 class="visually-hidden">{{ show|capitalize }}</h2>
         <div class="grid">
             {% for movie in movies %}
             {% set my = mine[movie.imdb_id] %}

@@ -70,9 +70,22 @@
 </section>
 {% endmacro %}
 
-{# saves=false is the landing page's try-it version #}
-{% macro deck(movies, saves=true, show='mix') %}
-<div class="deck"{% if saves %} data-swipe-url="{{ url_for('swipe', show=show) }}" data-undo-url="{{ url_for('feedback') }}"{% endif %}>
+{# The note is the promise people get before they tick: keep it true #}
+{% macro service_boxes(services, mine) %}
+<fieldset class="services" aria-describedby="services-note">
+    <legend>Your streaming services</legend>
+    <p id="services-note">Optional. What you tick changes the films this room shows: ones you can stream come first. Tick nothing and you won't limit the list. Others in the room can see what you tick.</p>
+    <div>
+        {% for id, name in services.items() %}<label><input type="checkbox" name="service" value="{{ id }}"{% if id in mine %} checked{% endif %}>{{ name }}</label>
+        {% endfor %}
+    </div>
+</fieldset>
+{% endmacro %}
+
+{# saves=false is the landing page's try-it version. room is the code of a movie night: a fixed set of films, votes that change no taste #}
+{% macro deck(movies, saves=true, show='mix', room='') %}
+{% set room_url = room and url_for('room_action', code=room, action='vote') %}
+<div class="deck"{% if saves %} data-swipe-url="{{ room_url or url_for('swipe', show=show) }}" data-undo-url="{{ room_url or url_for('feedback') }}"{% endif %}{% if room %} data-end="All done. Waiting for the others"{% endif %}>
     <script type="application/json" id="deck-movies">{{ movies|tojson }}</script>
     <div class="deck-stack">
         {% set next = movies[1] or movies[0] %}
@@ -87,16 +100,18 @@
         <div aria-live="polite">
             <h2>{{ movies[0].title }}</h2>
             <p class="facts"><span class="kind"></span><span class="year"></span><span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> <output></output></span><span class="genres"></span></p>
+            {% if room %}<p class="streams"><strong></strong><span></span></p>{% endif %}
         </div>
+        {% if room %}<p class="taste-note visually-hidden" role="status"></p>{% endif %}
         <p class="overview"></p>
         <div class="deck-buttons">
             <button type="button" class="btn btn-quiet btn-pass" id="passBtn" aria-keyshortcuts="ArrowLeft">{{ icon('pass') }}Pass</button>
             <button type="button" class="btn btn-quiet" id="undoBtn" aria-label="Undo" disabled>{{ icon('undo') }}</button>
-            {% if saves %}<button type="button" class="btn btn-quiet" id="skipBtn">Skip</button>{% endif %}
+            {% if saves and not room %}<button type="button" class="btn btn-quiet" id="skipBtn">Skip</button>{% endif %}
             <button type="button" class="btn btn-like" id="likeBtn" aria-keyshortcuts="ArrowRight">{{ icon('heart') }}Like</button>
         </div>
-        {% if saves %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe', show=show) }}">Try again</a></p>{% endif %}
-        <p class="deck-hint">{% if saves %}Not seen it, or not sure? Skip doesn't change your taste.<br>{% endif %}You can also drag the poster, or press the left and right arrow keys.</p>
+        {% if saves and not room %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe', show=show) }}">Try again</a></p>{% endif %}
+        <p class="deck-hint">{% if room %}Your votes stay in this room and don't change your taste.<br>{% elif saves %}Not seen it, or not sure? Skip doesn't change your taste.<br>{% endif %}You can also drag the poster, or press the left and right arrow keys.</p>
     </div>
 </div>
 {% endmacro %}

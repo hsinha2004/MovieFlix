@@ -27,12 +27,14 @@
             <a href="{{ url_for('series') }}" class="nav-link"{% if here == 'series' %} aria-current="page"{% endif %}>Series</a>
             <a href="{{ url_for('swipe') }}" class="nav-link"{% if here == 'swipe' %} aria-current="page"{% endif %}>Discover</a>
             <a href="{{ url_for('my_movies') }}" class="nav-link"{% if here == 'my_movies' %} aria-current="page"{% endif %}>My list</a>
+            <a href="{{ url_for('movie_night') }}" class="nav-link night-link"{% if here in ('movie_night', 'room') %} aria-current="page"{% endif %}>Movie night</a>
         </nav>
         {% if here != 'search' %}
         <form class="header-search" role="search" action="{{ url_for('search') }}">
             <input class="field" type="search" name="q" placeholder="Search titles" aria-label="Search movies and series">
             <button aria-label="Search">{{ icon('search') }}</button>
         </form>
+        <a class="search-link" href="{{ url_for('search') }}" aria-label="Search">{{ icon('search') }}</a>
         {% endif %}
         <form action="{{ url_for('logout') }}" method="post"><button class="nav-link">Sign out</button></form>
         {% elif here not in ('login', 'register') %}

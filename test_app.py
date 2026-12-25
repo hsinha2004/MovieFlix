@@ -529,6 +529,155 @@ assert dealt('/swipe') == 'mmmmm' and "can't load Discover" in client.get('/swip
 with client.session_transaction() as s:
     s['user_id'] = 15
 
+# Movie night. The smallest sets of services that serve everyone, or all but some
+assert m.shared_services([]) == [()] and m.shared_services([{8, 119}, {119, 232}]) == [(119,), (8, 232)] and m.shared_services([{8}, {350}]) == [(8, 350)]
+assert m.shared_services([{8}, {8}, {350}], missing=1) == [(8,)]
+assert [m.listed(names) for names in (['Ana'], ['Ana', 'Ben'], ['Ana', 'Ben', 'Cy'])] == ['Ana', 'Ana and Ben', 'Ana, Ben and Cy']
+
+# The group's order: on average they like Action more, but one of them doesn't, so Comedy leads. What someone has seen comes last
+taste = lambda **scores: np.array([scores.get(g.replace('-', ''), 0) for g in m.GENRES] + [0, 0, 0], float)
+films = [{**film(n), 'genre_ids': [genre], 'imdb_id': f'tmdb_{n}'} for n, genre in ((9001, 28), (9002, 35), (9003, 35))]
+tastes = [taste(Action=5, Comedy=1), taste(Action=-.3)]
+assert [f['id'] for f in m.rank_for_group(films, tastes[:1], set())] == [9001, 9002, 9003]
+assert [f['id'] for f in m.rank_for_group(films, tastes, {'tmdb_9002'})] == [9003, 9001, 9002]
+assert len(m.rank_for_group(films, [], set())) == 3   # nobody has a taste yet
+
+# A whole evening. Films 8001-8004 are on Netflix (8) and Prime (119), up to 8012 on Netflix only, up to 8021 on Prime only, the rest nowhere
+catalogue = {n: {8, 119} if n < 8005 else {8} if n < 8013 else {119} if n < 8022 else set() for n in range(8001, 8060)}
+def tmdb_night(path, **params):
+    asked.append((path, params))
+    if path.endswith('/watch/providers'):
+        if path == '/movie/8020/watch/providers':
+            return None   # no answer for this one, so its card could name the wrong people
+        return {'results': {'IN': {'flatrate': [{'provider_id': i} for i in catalogue[int(path.split('/')[2])]], 'rent': [{'provider_id': 350}]}}}
+    wanted = {int(i) for i in params.get('with_watch_providers', '').split(',') if i}
+    found = [film(n) for n, on in catalogue.items() if wanted <= on]
+    return {'results': found[20 * (params['page'] - 1):20 * params['page']]}
+asked, m.tmdb_get, m.get_landing_movies, real_landing = [], tmdb_night, lambda: [], m.get_landing_movies
+m.tmdb_cache.clear()
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("INSERT INTO users (id, username) VALUES (500, 'Older')")   # those who sign up below share no id with the users above
+def person(name, invite=None):
+    """A visitor who creates an account, after opening an invite if there is one. Returns their browser and where they landed."""
+    browser = m.app.test_client()
+    if invite:
+        r = browser.get(invite)
+        assert r.headers['Location'] == '/register' and 'Ana invited you to a movie night' in browser.get('/register').text
+    return browser, browser.post('/register', data={'username': name, 'password': 'long enough'}).headers['Location']
+ana, landed = person('Ana')
+assert landed == '/'
+code = ana.post('/movie-night', data={'service': ['8', '12345']}).headers['Location']   # an unknown service is dropped
+assert m.re.fullmatch('/room/[0-9a-f]{12}', code)
+assert ana.post(code + '/find').status_code == 302 and 'at least two people' in ana.get(code).text   # not alone
+ben, landed = person('Ben', code)
+assert landed == code and person('Zoe', '/room/' + code[6:])[1] == code   # back in the room after signing up, but nobody is in before they press Join
+assert ben.get(code + '/state').status_code == 404 and 'name="service"' in ben.get(code).text
+cy, dan = person('Cyd')[0], person('Dan')[0]
+assert ben.post(code + '/join', data={'service': '119'}).headers['Location'] == code and cy.post(code + '/join').status_code == 302
+ben.post(code + '/join'), ben.post(code + '/find'), ben.post(code + '/reset')   # joining twice, and what only the host may do, change nothing
+state = lambda who: who.get(code + '/state').json
+assert state(ana)['key'] == 'lobby-0' and state(ana)['status'] == '3 people are here' and [state(cy)['people'].count(x) for x in ('Netflix', 'Prime Video', 'No services picked', 'Remove')] == [1, 1, 1, 0]
+assert state(ana)['people'].count('aria-label="Remove') == 2
+ana.post(code + '/find')
+assert state(ben)['key'] == 'vote-0' and state(ben)['status'] == '0 of 3 people are done'
+ben.post('/movie-night', data={'service': '350'})   # ticking something else for another room leaves the labels of this one alone
+cards = lambda who: m.json.loads(m.re.search(r'id="deck-movies">(.*?)</script>', who.get(code).text, m.re.S)[1])
+dealt = cards(ana)
+ids = [c['imdb_id'] for c in dealt]
+assert ids == [c['imdb_id'] for c in cards(cy)] and len(set(ids)) == 10 and set(ids[:4]) == {f'tmdb_{n}' for n in range(8001, 8005)}, ids   # shared ones lead
+assert dealt[0]['streams'] == ['Ana and Ben can stream this', 'Ana: Netflix, Ben: Prime Video']   # not "Everyone": nobody knows about Cy
+for c in dealt[4:]:   # these only fill the list, and say who misses out
+    on = catalogue[int(c['imdb_id'][5:])]
+    assert c['streams'] == (["Ben can't stream this", 'Ana: Netflix'] if on == {8} else ["Ana can't stream this", 'Ben: Prime Video']), c['streams']
+assert not any('Apple' in str(c['streams']) for c in dealt) and all(p['with_watch_providers'] for path, p in asked if path == '/discover/movie')
+dan.post(code + '/join')   # too late, and he sees no films
+assert dan.get(code + '/state').status_code == 404 and 'nobody can join right now' in dan.get(code).text and 'deck-movies' not in dan.get(code).text
+
+def vote(who, imdb_id, action='like'):
+    return who.post(code + '/vote', data={'imdb_id': imdb_id, 'action': action}).status_code
+assert vote(dan, ids[0]) == vote(ana, 'tmdb_1') == vote(ana, ids[0], 'skip') == 409
+assert vote(ana, ids[0]) == vote(ana, ids[0]) == vote(ana, ids[0], 'undo') == 200 and len(cards(ana)) == 10
+for who, likes in ((ana, ids[2:4]), (ben, ids[3:5])):
+    for imdb_id in ids:
+        vote(who, imdb_id, 'like' if imdb_id in likes else 'dislike')
+assert state(cy)['key'] == 'vote-0' and state(cy)['status'] == '2 of 3 people are done' and 'All done' in ana.get(code).text
+for imdb_id in ids[:9]:
+    vote(cy, imdb_id, 'dislike')
+assert [c['imdb_id'] for c in cards(cy)] == ids[9:] and state(cy)['key'] == 'vote-0'
+vote(cy, ids[9])
+page = cy.get(code).text
+assert state(cy)['key'] == 'winner-0' and "Tonight's film: 2 of 3 liked it" in page and f'<h1>Movie {ids[3][5:]}</h1>' in page, page
+assert all(f'<li><strong>{line}</li>' in page.replace('&#39;', "'") for line in ('Ana:</strong> Netflix', 'Ben:</strong> Prime Video', "Cyd:</strong> didn't pick any services"))
+assert vote(ana, ids[0]) == 409 and 'Start over' in ana.get(code).text and 'Start over' not in page
+with m.sqlite3.connect(m.DB_PATH) as conn:   # votes stay in the room
+    ana_id = conn.execute("SELECT id FROM users WHERE username = 'Ana'").fetchone()[0]
+    assert ana_id == 501 and all(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id > 500").fetchone()[0] == 0 for table in ('preferences', 'q_table_users'))
+
+# Start over never deals the same film again. A tie, and ending early, go to the film higher in the list; no like at all means no winner
+ana.post(code + '/reset'), ben.post(code + '/services', data={'service': '119'})
+assert state(ben)['key'] == 'lobby-10'
+ana.post(code + '/find')
+second = [c['imdb_id'] for c in cards(ana)]
+assert len(second) == 10 and not set(ids) & set(second) and 'tmdb_8020' not in ids + second
+vote(ben, second[6]), vote(cy, second[5]), ben.post(code + '/finish')
+assert state(ben)['key'] == 'vote-10'   # only the host ends it
+ana.post(code + '/finish')
+assert f'<h1>Movie {second[5][5:]}</h1>' in ben.get(code).text and '1 of 3 liked it' in ben.get(code).text
+ana.post(code + '/reset')
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("DELETE FROM services")   # nobody ticks anything: any film will do, with no word about streaming
+asked.clear()
+ana.post(code + '/find')
+third = cards(ana)
+assert len(third) == 10 and all(c['streams'] == ['', ''] for c in third) and not any('watch_region' in p for _, p in asked)
+assert not {c['imdb_id'] for c in third} & {*ids, *second} and 'on everyone' not in ana.get(code).text
+ana.post(code + '/finish')
+assert state(ana)['key'] == 'winner-20' and 'Nobody liked any of these' in ana.get(code).text
+
+# Netflix here and Apple TV there share nothing: the closest films come, and the room says so. Films someone passed on stay out
+ana.post(code + '/reset'), ana.post(code + '/services', data={'service': '8'}), ben.post(code + '/services', data={'service': '350'})
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("UPDATE rooms SET past = '[]'")
+    conn.execute("INSERT INTO preferences (user_id, imdb_id, action) VALUES (?, 'tmdb_8001', 'dislike'), (?, 'tmdb_8003', 'dislike'), (?, 'tmdb_8002', 'like')", (ana_id, ana_id, ana_id))
+ana.post(code + '/find')
+closest = cards(ben)
+assert len(closest) == 10 and closest[0]['streams'] == ["Ben can't stream this", 'Ana: Netflix'] and 'We found no film on everyone' in ben.get(code).text
+assert not {'tmdb_8001', 'tmdb_8003'} & {c['imdb_id'] for c in closest} and closest[-1]['imdb_id'] == 'tmdb_8002'   # one she liked before only fills up
+
+# The host can remove someone, which may end the vote. TMDB being down leaves the room as it was
+for c in closest:
+    vote(ana, c['imdb_id']), vote(cy, c['imdb_id'])
+cy.post(code + '/leave', data={'who': ana_id})   # not by a guest
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    ben_id = conn.execute("SELECT id FROM users WHERE username = 'Ben'").fetchone()[0]
+assert state(ana)['key'] == 'vote-0' and ana.post(code + '/leave', data={'who': ben_id}).headers['Location'] == code
+assert ben.get(code + '/state').status_code == 404 and state(ana)['key'] == 'winner-0' and '2 of 2 liked it' in ana.get(code).text
+ana.post(code + '/reset')
+m.tmdb_cache.clear()
+m.tmdb_get = lambda path, **params: None
+ana.post(code + '/find')
+assert state(ana)['key'] == 'lobby-10' and 'find films right now' in ana.get(code).text
+m.tmdb_get = tmdb_night
+
+# At most ten people, five rooms per host, no raw template code. A room closes with its host or after a week
+for n in range(9):
+    person(f'Guest{n}')[0].post(code + '/join')
+assert state(ana)['status'] == '10 people are here' and 'This room is full' in dan.get(code).text
+for url in (code, '/movie-night'):
+    for who in (ana, cy, dan):
+        assert '{{' not in who.get(url).text and '{%' not in who.get(url).text
+assert [ana.post('/movie-night').headers.get('Location', '')[:6] for _ in range(5)] == ['/room/'] * 4 + [''] and ana.get('/movie-night').text.count("Ana's movie night") == 5
+cy.post(code + '/leave')
+assert cy.get(code + '/state').status_code == 404 and state(ana)['status'] == '9 people are here'
+ana.post(code + '/leave')
+assert ana.get(code).status_code == 404 and 'This room is closed' in dan.get(code).text and ana.post(code + '/nonsense').status_code == 404
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("UPDATE rooms SET created = created - ?", (m.ROOM_LIFE,))
+assert "movie night</strong>" not in ana.get('/movie-night').text and ana.post('/movie-night').status_code == 302
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    assert [conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ('rooms', 'room_members', 'room_votes')] == [1, 1, 0]   # the one she just opened
+m.get_landing_movies = real_landing
+
 # Lists are asked for once an hour. When TMDB is down an old list is used, and a failure is never remembered
 asked = []
 m.tmdb_get = lambda path, **params: asked.append(params) or (None if len(asked) == 2 else {'results': len(asked)})

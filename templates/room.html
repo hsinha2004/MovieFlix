@@ -1,0 +1,168 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import still, poster, facts, deck, service_boxes %}
+{% block title %}Movie night{% endblock %}
+{% set me = room.me %}
+{% set host = me and me.id == room.host %}
+{% macro act(action, label, class='btn btn-quiet', ask='') %}
+<form action="{{ url_for('room_action', code=room.code, action=action) }}" method="post"{% if ask %} data-ask="{{ ask }}"{% endif %}><button class="{{ class }}">{{ label }}</button></form>
+{% endmacro %}
+{% macro source() %}<p class="source">Streaming data from <a href="https://www.justwatch.com">JustWatch</a>, for India.</p>{% endmacro %}
+{% macro leave() %}{% if host %}{{ act('leave', 'Close room', ask='Close this room for everyone?') }}{% else %}{{ act('leave', 'Leave room', ask="Leave this room? You can't come back while the others vote." if room.phase == 'vote') }}{% endif %}{% endmacro %}
+{% block head %}
+    {% if me %}<script src="{{ url_for('static', filename='room.js', v=asset_version) }}" data-state="{{ url_for('room_state', code=room.code) }}" data-key="{{ room.key }}" defer></script>{% endif %}
+    <style>
+        .share p { margin: 8px 0 14px; overflow-wrap: anywhere; font-weight: 600; user-select: all; -webkit-user-select: all; }
+        .night summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 16px; font-weight: 600; cursor: pointer; }
+        .night summary::after { content: 'Change'; text-decoration: underline; }
+        .night details[open] summary::after { content: 'Close'; }
+        .night details form { margin-top: 8px; }
+
+        .vote-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; min-height: 44px; padding-inline: var(--gutter); }
+        .vote-head h1 { font-size: var(--t-xl); }
+        .deck-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .vote-tip { margin: 0 var(--gutter) 8px; color: var(--ink-2); }
+        .vote-tip + .vote { --tip: 3.6rem; }  /* the poster gives up the room that this line takes */
+        .source { font-size: var(--t-sm); }
+        .vote .source { margin-top: 18px; }
+        .streams { min-height: 3.1em; margin-top: 8px; }
+        .streams strong, .streams span { display: block; }
+        .streams span { color: var(--ink-2); }
+        .vote .people { width: 100%; }
+        .discover.vote { align-items: start; }  /* with ten people the list is taller than the screen, and centred the card would leave it */
+        .vote-done { align-self: center; }
+        .vote-done p { margin-top: 10px; }
+        @media (max-width: 767px) {  /* the line about streaming takes the place of the taste bars on Discover, so the buttons stay on the first screen */
+            .discover.vote .deck { --deck-w: clamp(96px, calc((100dvh - 448px - var(--tip, 0px)) * 2 / 3), 320px); grid-template-columns: minmax(0, 1fr); }  /* or a long line about streaming makes the card wider than the screen */
+            .vote .streams { font-size: var(--t-sm); min-height: 2.8em; }
+            .vote .streams span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        }
+        @media (min-width: 540px) and (max-height: 500px) {  /* phone held sideways: one line, so the buttons stay on screen */
+            .vote .streams { min-height: 0; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .vote .streams strong, .vote .streams span { display: inline; margin-right: 10px; }
+            .discover.vote .deck { --deck-w: max(110px, calc((100dvh - var(--tabbar) - 134px - var(--tip, 0px)) * 2 / 3)); grid-template-columns: auto minmax(0, 1fr); }
+        }
+
+        .winner { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: 20px clamp(24px, 4vw, 56px); min-height: calc(100dvh - 90px - var(--tabbar)); padding: 6rem var(--gutter) 40px; }
+        .winner .poster { width: clamp(120px, 34vw, 300px); }
+        .winner h1 { margin: 12px 0 10px; overflow-wrap: anywhere; }
+        .winner .overview { max-width: 60ch; margin-top: 14px; }
+        .winner ul { display: grid; gap: 4px; margin-top: 18px; }
+        .winner .source { margin-top: 8px; }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+        .actions form { margin: 0; }
+        @media (min-width: 768px) {
+            .winner { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+            .winner .film-still::after { background: linear-gradient(var(--fade) 40px, transparent), linear-gradient(transparent 10%, var(--fade) 55%, var(--wall)), linear-gradient(90deg, var(--fade) 55%, transparent); background-size: 100% 220px, auto, auto; background-repeat: no-repeat; }  /* the text stands further right than on Home, beside the poster */
+        }
+        @media (max-width: 767px) { .winner .overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; } }
+    </style>
+{% endblock %}
+{% block content %}
+    {% if not me %}
+    <div class="night film">
+        {% if film %}<div class="film-still dim">{{ still(film.backdrop) }}</div>{% endif %}
+        <div class="night-head">
+            <h1>{{ room.host_name }}'s movie night</h1>
+            <p>{% if room.phase != 'lobby' %}The voting has started, so nobody can join right now. Ask {{ room.host_name }} to start over, then open the link again.
+               {% elif full %}This room is full. {{ room.people|length }} people are in already.
+               {% else %}{{ listed(room.people|map(attribute='name')|list) }} {{ 'is' if room.people|length == 1 else 'are' }} here. Join, then swipe the same ten films as everyone else. The one with the most likes wins.{% endif %}</p>
+        </div>
+        {% if room.phase == 'lobby' and not full %}
+        <form class="panel" action="{{ url_for('room_action', code=room.code, action='join') }}" method="post">
+            {{ service_boxes(services, mine) }}
+            <button class="btn">Join</button>
+        </form>
+        {% endif %}
+    </div>
+
+    {% elif room.phase == 'lobby' %}
+    <div class="night film">
+        {% if film %}<div class="film-still dim">{{ still(film.backdrop) }}</div>{% endif %}
+        <div class="night-head">
+            <h1>{{ room.host_name }}'s movie night</h1>
+            <p>{% if host %}When everyone is here, find the films and start the vote. Nobody can join after that.{% else %}{{ room.host_name }} starts the vote when everyone is here. This page then changes by itself.{% endif %}</p>
+        </div>
+        <section class="panel share">
+            <h2>Invite friends</h2>
+            <p id="link">{{ url_for('room', code=room.code, _external=True) }}</p>
+            <button type="button" class="btn{% if not host %} btn-quiet{% endif %}" id="share">Share link</button>
+        </section>
+        <section class="panel people">
+            <h2>In the room</h2>
+            <p role="status" id="status">{{ room.status }}</p>
+            <div id="people">{% include 'room_people.html' %}</div>
+            <div class="actions">
+                {% if host %}{{ act('find', 'Find films', 'btn') }}{% endif %}
+                {{ leave() }}
+            </div>
+        </section>
+        <details class="panel">
+            <summary>Your services: {{ service_names(mine)|replace(' or ', ', ') or 'none picked' }}</summary>
+            <form action="{{ url_for('room_action', code=room.code, action='services') }}" method="post">
+                {{ service_boxes(services, mine) }}
+                <button class="btn">Save services</button>
+            </form>
+        </details>
+    </div>
+
+    {% elif room.phase == 'vote' %}
+    <div class="vote-head">
+        <h1>{{ room.host_name }}'s movie night</h1>
+        <p class="deck-count" data-total="{{ room.films|length }}"></p>
+    </div>
+    {% if nothing_shared %}<p class="vote-tip">We found no {{ 'other ' if room.past }}film on everyone's services, so these are the closest.</p>{% endif %}
+    <div class="discover vote">
+        {% if cards %}{{ deck(cards, room=room.code) }}
+        {% else %}
+        <div class="vote-done">
+            <h2>All done</h2>
+            <p>The winner shows up here as soon as the others are done too.</p>
+        </div>
+        {% endif %}
+        <section class="people">
+            <h2>Votes</h2>
+            <p role="status" id="status">{{ room.status }}</p>
+            <div id="people">{% include 'room_people.html' %}</div>
+            <div class="actions">
+                {% if host %}
+                {{ act('finish', 'End voting now', ask='End the voting now? The film with the most likes so far wins.') }}
+                {{ act('reset', 'Start over', ask='Start over? All votes so far are dropped, and you get new films.') }}
+                {% endif %}
+                {{ leave() }}
+            </div>
+            {% if room.films[0].on %}{{ source() }}{% endif %}
+        </section>
+    </div>
+
+    {% elif winner %}
+    <div class="winner film">
+        {% if winner.backdrop %}<div class="film-still">{{ still(winner.backdrop, fetchpriority='high') }}</div>{% endif %}
+        <div>{{ poster(winner.poster or 'N/A', '(max-width: 767px) 34vw, 300px', lazy=false) }}</div>
+        <div>
+            <p class="why">Tonight's film: {{ winner.likes }} of {{ room.people|length }} liked it</p>
+            <h1>{{ winner.title }}</h1>
+            {% if winner.rating %}{{ facts(winner) }}{% endif %}
+            {% if winner.overview %}<p class="overview">{{ winner.overview }}</p>{% endif %}
+            {% if winner.where %}
+            <ul>{% for name, where in winner.where %}<li><strong>{{ name }}:</strong> {{ where }}</li>{% endfor %}</ul>
+            {{ source() }}
+            {% endif %}
+            <div class="actions">
+                <a class="btn" href="{{ url_for('movie_details', imdb_id=winner.imdb_id) }}">Details</a>
+                {% if host %}{{ act('reset', 'Start over', ask='Start over? This room then votes on new films.') }}{% endif %}
+                {{ leave() }}
+            </div>
+        </div>
+    </div>
+
+    {% else %}
+    <div class="page message">
+        <h1>Nobody liked any of these</h1>
+        <p>{% if host %}Start over to get new films. They won't be the same ones.{% else %}Ask {{ room.host_name }} to start over. This page then changes by itself.{% endif %}</p>
+        <div class="actions">
+            {% if host %}{{ act('reset', 'Start over', 'btn') }}{% endif %}
+            {{ leave() }}
+        </div>
+    </div>
+    {% endif %}
+{% endblock %}

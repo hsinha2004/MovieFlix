@@ -212,7 +212,7 @@ const deck = $('.deck');
 if (deck) {
     const card = $('.deck-card', deck), behind = $('.deck-next', deck), note = $('.taste-note');
     const likeBtn = $('#likeBtn'), passBtn = $('#passBtn'), undoBtn = $('#undoBtn'), skipBtn = $('#skipBtn');   // no Skip on the landing page
-    const { swipeUrl, undoUrl } = deck.dataset;     // empty on the landing page: nothing is saved there
+    const { swipeUrl, undoUrl, end: roomEnd } = deck.dataset;     // no urls on the landing page: nothing is saved there. roomEnd only on a movie night
     const save = (url, fields) => url ? postForm(url, fields) : Promise.resolve({ movies: [] });
 
     let current = null, saving = 0;
@@ -280,8 +280,14 @@ if (deck) {
             showStill(current);
             deck.classList.toggle('ended', ended);
         }
-        if (swipeUrl) $('.deck-retry', deck).hidden = !!current || saving > 0;
-        set('h2', current ? current.title : saving ? 'Finding more' : "We can't load more right now. Try again in a few minutes.");
+        if ($('.deck-retry', deck)) $('.deck-retry', deck).hidden = !!current || saving > 0;
+        set('h2', current ? current.title : roomEnd || (saving ? 'Finding more' : "We can't load more right now. Try again in a few minutes."));
+        if (roomEnd) {
+            const count = $('.deck-count'), films = count.dataset.total;
+            count.textContent = current ? `Film ${films - queue.length} of ${films}` : '';
+            set('.streams strong', current ? current.streams[0] : '');
+            set('.streams span', current ? current.streams[1] : '');
+        }
         set('.kind', current?.imdb_id.startsWith('tv_') ? 'Series' : '');
         set('.year', current && current.year !== 'N/A' ? current.year : '');
         set('.rating output', current && current.rating !== 'N/A' ? current.rating : '');
@@ -322,7 +328,7 @@ if (deck) {
         last = { movie, action, saved };
         undoBtn.disabled = false;
         moveTaste(movie.genres, by);
-        note.textContent = reactionText(action, movie.title, movie.genres);
+        note.textContent = reactionText(action, movie.title, roomEnd ? [] : movie.genres);
         showMovie(queue.shift());
         deal();
         try {

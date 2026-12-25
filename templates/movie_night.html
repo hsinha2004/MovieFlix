@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import still, service_boxes %}
+{% block title %}Movie night{% endblock %}
+{% block content %}
+    <div class="night film">
+        {% if film %}<div class="film-still dim">{{ still(film.backdrop) }}</div>{% endif %}
+        <div class="night-head">
+            <h1>Movie night</h1>
+            <p>Send your friends a link. Everyone swipes the same ten films, picked for all your tastes together, and the one with the most likes wins.</p>
+        </div>
+        <form class="panel" method="post">
+            {{ service_boxes(services, mine) }}
+            <button class="btn">Start a room</button>
+        </form>
+        {% if rooms %}
+        <section class="panel night-rooms">
+            <h2>Your rooms</h2>
+            <ul>
+                {% for room in rooms %}
+                <li><a href="{{ url_for('room', code=room.code) }}"><strong>{{ room.host_name }}'s movie night</strong>
+                    <span>{{ listed(room.people|map(attribute='name')|list) }}. {{ {'lobby': 'Waiting for friends', 'vote': 'Voting now', 'winner': 'The votes are in'}[room.phase] }}.</span></a></li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </div>
+{% endblock %}

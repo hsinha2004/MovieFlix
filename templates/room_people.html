@@ -1,0 +1,13 @@
+{# Who is in the room. Sent again with every change, so it holds nothing that someone may be filling in #}
+{% from '_ui.html' import icon %}
+<ul>
+    {% for p in room.people %}
+    <li>
+        <span><strong>{{ p.name }}</strong>{% if p.id == room.host %} (host){% endif %}
+            <span class="people-note">{% if room.phase == 'vote' %}{{ 'Done' if p.votes >= room.films|length else '%s of %s'|format(p.votes, room.films|length) }}{% else %}{{ service_names(p.services)|replace(' or ', ', ') or 'No services picked' }}{% endif %}</span></span>
+        {% if room.me.id == room.host and p.id != room.host %}
+        <form action="{{ url_for('room_action', code=room.code, action='leave') }}" method="post" data-ask="Remove {{ p.name }} from this room?"><button class="react" name="who" value="{{ p.id }}" aria-label="Remove {{ p.name }}" title="Remove {{ p.name }}">{{ icon('pass') }}</button></form>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ul>

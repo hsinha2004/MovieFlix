@@ -14,6 +14,7 @@ By Harsh Sinha and Ankit Kumar.
 - **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
 - **Home:** a slideshow of five top picks, movies and series in turn, each with the reason it was picked, then rows: more top picks, series for you, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
 - **Movies** and **Series:** the same kind of page as Home, for one kind only. Both follow the same taste, so a movie you like also shapes your series. Movies also has a row of what is new in Indian cinemas. News, talk shows, soaps and reality shows are left out.
+- **Movie night:** pick a film together. Send friends a link, everyone swipes the same ten films, and the one with the most likes wins. Say which streaming services you have, if you like, and films you can all stream come first.
 - **My list:** every movie and series you liked, passed on or rated, newest first. Press a lit heart or cross again to take it back.
 - **Movie and series pages:** plot, rating, length or number of seasons, director or creator, full cast, where to stream it, and your own star rating.
 - **Search:** any movie or series in the TMDB catalogue, in two groups.
@@ -32,6 +33,15 @@ MovieFlix learns preferences from rewards. It is a simple, explainable method, n
 6. In Discover, about one batch in four ignores your taste and shows popular titles instead, so new genres still turn up.
 
 Each user's likes affect only their own suggestions. The table that stores the rewards is named `q_table_users`, but the method has no states or future rewards, so it is not Q-learning in the strict sense.
+
+## How movie night picks ten films
+
+1. Each person's taste gives a film a score. The group's score is the average plus the lowest one, so a film that one person would dislike drops down the list.
+2. Films on everyone's streaming services in India come first. If there are fewer than ten, films that some people can't stream fill the list, and the card names them. People who ticked no service don't limit anything.
+3. Films that anyone passed on stay out, and films that anyone liked or rated before come last.
+4. Voting ends when everyone has judged every film, or when the host ends it. In a tie, the film higher in the list wins.
+
+A room holds two to ten people with an account, and closes after a week. Opening the link doesn't join you, and votes don't change your taste. The free web host has no WebSockets, so each open room page asks the server every two seconds whether something changed.
 
 ## Run it on your computer
 
@@ -68,7 +78,8 @@ app.py               Routes, recommendations, TMDB calls and the database
 wsgi.py              Entry point for a web host
 test_app.py          Tests
 static/app.css       All shared styles, light and dark
-static/app.js        Likes, taste bars, poster rows and the Discover deck
+static/app.js        Likes, taste bars, poster rows and the deck of cards
+static/room.js       Movie night: keeps an open room up to date, and shares its link
 static/manifest.json Name, icon and colours of the installed phone app
 templates/base.html  Page frame: header, phone tab bar, credits
 templates/_ui.html   Shared pieces: icons, posters, taste bars, deck
