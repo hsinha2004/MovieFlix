@@ -115,7 +115,7 @@
             {% endfor %}
         </div>
         <div class="panel">
-            {{ taste_bars(taste, "Nothing here yet. Like a few {{ things }} and MovieFlix starts to learn what you enjoy.") }}
+            {{ taste_bars(taste, "Nothing here yet. Like a few " ~ things ~ " and MovieFlix starts to learn what you enjoy.") }}
             <a class="btn" href="{{ url_for('swipe', show=show if show != 'home' else none) }}">Discover more{{ ' ' ~ show if show != 'home' }}</a>
         </div>
     </div>

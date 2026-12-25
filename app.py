@@ -19,7 +19,7 @@ http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64;
 
 from functools import lru_cache
 from itertools import zip_longest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import time
 
 import os
@@ -500,7 +500,7 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
 
     return formatted_movies[:limit]
 
-recommendations_cache = {}  # user_id -> {'movie' or 'tv': {'sections', 'timestamp'}}
+recommendations_cache = {}  # user_id -> {'home', 'movies' or 'series': {'sections', 'timestamp'}}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
 SLIDES = 5  # in the slideshow on Home and Series, taken from the first row. On Home every second one is a series
 
@@ -626,6 +626,13 @@ def _fetch_genre_section(genre_name, page, limit, exclude_ids, kind='movie'):
     genre_id = TV_GENRES[genre_name][0] if kind == 'tv' else GENRE_IDS[genre_name]
     return _fetch_section(path, {**params, 'with_genres': genre_id, 'page': page}, limit, exclude_ids)
 
+def _fetch_cinema_section(limit, exclude_ids):
+    """Out in Indian cinemas in the last 60 days, like 'Where to watch' looks at India first. TMDB's own now_playing list also has
+    films that are not out yet and old ones shown again, hence the first release anywhere at most 180 days ago."""
+    ago = lambda days: (date.today() - timedelta(days=days)).isoformat()
+    return _fetch_section('/discover/movie', {'region': 'IN', 'with_release_type': '2|3', 'release_date.gte': ago(60), 'release_date.lte': ago(0),
+                          'primary_release_date.gte': ago(180), 'sort_by': 'popularity.desc', 'vote_count.gte': 10, 'page': 1}, limit, exclude_ids)
+
 GENRE_ROWS = 8
 
 def pick_home_genres(taste, day):
@@ -647,27 +654,34 @@ def _top_picks(user_id, kind, genre_pref, limit, exclude_ids):
         pool[adopt(m)] = m
     return _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], limit, exclude_ids), similar
 
-def build_home_sections(kind='movie'):
-    """The rows of Home, or with 'tv' those of Series. Both follow the same taste."""
+def build_home_sections(show='home'):
+    """The rows of Home, or of the pages 'movies' and 'series'. All follow the same taste."""
+    kind = 'tv' if show == 'series' else 'movie'
     user_id = session.get('user_id', 1)
     try:
         current_time = int(datetime.now().timestamp())
-        cached = recommendations_cache.get(user_id, {}).get(kind)
+        cached = recommendations_cache.get(user_id, {}).get(show)
         if cached and current_time - cached['timestamp'] < RECOMMENDATIONS_CACHE_DURATION:
             return cached['sections']
 
         all_shown_ids = get_seen_ids(user_id)
         genre_pref = _get_genre_preference()
-        sections = []
+        sections, similar = [], []
 
         if genre_pref is not None:
             for_you, similar = _top_picks(user_id, kind, genre_pref, 12 + SLIDES, all_shown_ids)
             if for_you:
                 sections.append({'title': 'Top picks for you', 'movies': for_you, 'personal': True})
-            for title, movies in similar:
-                because = _take_movies(movies, 12, all_shown_ids)
-                if len(because) >= 4:
-                    sections.append({'title': f'Because you liked {title}', 'movies': because})
+
+        if show == 'movies':
+            cinema = _fetch_cinema_section(12, all_shown_ids)
+            if len(cinema) >= 4:
+                sections.append({'title': 'New in cinemas', 'movies': cinema})
+
+        for title, movies in similar:
+            because = _take_movies(movies, 12, all_shown_ids)
+            if len(because) >= 4:
+                sections.append({'title': f'Because you liked {title}', 'movies': because})
 
         trending = _fetch_section(f'/trending/{kind}/week', {'page': 1}, 12, all_shown_ids)
         if trending:
@@ -685,7 +699,7 @@ def build_home_sections(kind='movie'):
         if top_rated:
             sections.append({'title': 'Highest rated', 'movies': top_rated})
 
-        if kind == 'movie':  # Home's one row of series, right below its first row
+        if show == 'home':  # its one row of series, right below its first row
             if genre_pref is not None:
                 series_row = {'title': 'Series for you', 'movies': _top_picks(user_id, 'tv', genre_pref, 12 + SLIDES, all_shown_ids)[0], 'personal': True}
             else:
@@ -698,7 +712,7 @@ def build_home_sections(kind='movie'):
             if others: sections.append({'title': 'Popular movies', 'movies': others})
 
         if sections and tmdb_failed_at < current_time - TMDB_PAUSE_SECONDS:  # never keep an empty or half-built page
-            recommendations_cache.setdefault(user_id, {})[kind] = {'sections': sections, 'timestamp': current_time}
+            recommendations_cache.setdefault(user_id, {})[show] = {'sections': sections, 'timestamp': current_time}
         return sections
     except Exception as e:
         logger.error(f"Error building home sections: {e}")
@@ -885,9 +899,7 @@ def logout():
 def home(show='home'):
     """Home, and with 'movies' or 'series' the same page for one kind only."""
     start_time = datetime.now()
-    sections = build_home_sections('tv' if show == 'series' else 'movie')
-    if show == 'movies':
-        sections = [s for s in sections if not s.get('series')]
+    sections = build_home_sections(show)
     elapsed = (datetime.now() - start_time).total_seconds()
     logger.info(f"Page {show} built in {elapsed:.2f}s with {len(sections)} sections")
     taste = get_taste()

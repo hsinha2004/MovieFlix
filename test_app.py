@@ -436,12 +436,12 @@ page = client.get('/series').text
 heads = m.re.findall(r'<h2[^>]*>([^<]+)</h2>', page)
 assert heads[1:4] == ['Top picks for you', 'Because you liked Show 5', 'Trending this week'] and heads[-1] == 'Highest rated' and 'Popular in Sci-Fi &amp; Fantasy' in heads, heads
 assert '/movie/tmdb_' not in page and not {'/movie/tv_1"', '/movie/tv_2"', '/movie/tv_5"'} & set(m.re.findall(r'/movie/tv_\d+"', page))   # no movies, talk shows, reality, or what was liked already
-assert all(p['without_genres'] == '10763,10764,10766,10767' for p in asked['/discover/tv']) and set(m.recommendations_cache[18]) == {'tv'}
+assert all(p['without_genres'] == '10763,10764,10766,10767' for p in asked['/discover/tv']) and set(m.recommendations_cache[18]) == {'series'}
 with m.app.test_request_context('/'):
     m.session['user_id'] = 18
     m.recommendations_cache.clear()
     m.pick_home_genres, real_pick = lambda taste, day: ['Western'], m.pick_home_genres
-    assert 'Popular in Western' in [s['title'] for s in m.build_home_sections('tv')]
+    assert 'Popular in Western' in [s['title'] for s in m.build_home_sections('series')]
     m.pick_home_genres = real_pick
 
 # Home: a row of series below the first row, and in the slideshow every second one is a series. Without a taste they are the trending ones
@@ -466,7 +466,38 @@ assert all(kinds == {'tmdb'} for title, kinds in rows if title != 'Series for yo
 slides, rows = home_rows(98)
 assert slides == ['tmdb', 'tv', 'tmdb', 'tv', 'tmdb'] and rows[:2] == [('Trending this week', {'tmdb'}), ('Trending series', {'tv'})], (slides, rows)
 
-# Movies: Home without its series
+# Movies: Home without its series, and with a row of what is new in cinemas, right below the top picks
+def tmdb_cinema(path, **params):
+    if 'region' not in params:
+        return tmdb_both(path, **params)
+    asked['cinema'] = params
+    return {'results': [film(5001), *(film(7000 + n) for n in range(new_films))]}   # the top picks already have 5001
+m.tmdb_get = tmdb_cinema
+def movies_page(user_id):
+    with client.session_transaction() as s:
+        s['user_id'] = user_id
+    m.recommendations_cache.clear(), m.tmdb_cache.clear()
+    page = client.get('/movies').text
+    ids = m.re.findall(r'<a href="/movie/(\w+)" class="card-link|<h2><a href="/movie/(\w+)', page)
+    assert len(ids) == len(set(ids)) > 20
+    return m.re.findall(r'<h2 id="row-\d+">([^<]+)', page), page
+new_films = 4
+for user_id in (18, 98):   # with and without a taste, no page shows raw template code
+    with client.session_transaction() as s:
+        s['user_id'] = user_id
+    for url in ('/', '/movies', '/series', '/swipe', '/search', '/search?q=five', '/my-movies', '/my-movies?show=passed', '/my-movies?show=rated', '/movie/tv_5', '/movie/tv_5/cast'):
+        page = client.get(url)
+        assert page.status_code == 200 and '{{' not in page.text and '{%' not in page.text, (user_id, url)
+assert 'Like a few movies and MovieFlix' in client.get('/').text and 'Like a few series and MovieFlix' in client.get('/series').text
+assert movies_page(18)[0][:2] == ['Top picks for you', 'New in cinemas'] and 'New in cinemas' not in client.get('/').text
+new_films = 3   # too few for a row
+assert 'New in cinemas' not in movies_page(18)[1]
+new_films = 9
+assert movies_page(98)[0][:2] == ['New in cinemas', 'Trending this week'] and 'aria-label="New in cinemas"' in movies_page(98)[1]   # without a taste it leads, slideshow included
+days = [(m.date.today() - m.date.fromisoformat(asked['cinema'][key])).days for key in ('release_date.lte', 'release_date.gte', 'primary_release_date.gte')]
+assert days == [0, 60, 180] and asked['cinema']['region'] == 'IN'
+m.tmdb_get = tmdb_both
+m.recommendations_cache.clear(), m.tmdb_cache.clear()
 page = client.get('/movies').text
 assert '/movie/tmdb_' in page and '/movie/tv_' not in page and 'Trending series' not in page and page.count('<article class="pick') == 5
 assert 'href="/swipe?show=movies">Discover more movies' in page and page.count('href="/movies" aria-current="page"') == 1 and '<title>Movies' in page

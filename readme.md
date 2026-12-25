@@ -13,7 +13,7 @@ By Harsh Sinha and Ankit Kumar.
 - **Discover:** judge one title at a time: movies, series or a mix of both. Do it by swiping, clicking or pressing the arrow keys. Skip one you haven't seen: it changes nothing about your taste. Undo takes back the last one.
 - **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
 - **Home:** a slideshow of five top picks, movies and series in turn, each with the reason it was picked, then rows: more top picks, series for you, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
-- **Movies** and **Series:** the same kind of page as Home, for one kind only. Both follow the same taste, so a movie you like also shapes your series. News, talk shows, soaps and reality shows are left out.
+- **Movies** and **Series:** the same kind of page as Home, for one kind only. Both follow the same taste, so a movie you like also shapes your series. Movies also has a row of what is new in Indian cinemas. News, talk shows, soaps and reality shows are left out.
 - **My list:** every movie and series you liked, passed on or rated, newest first. Press a lit heart or cross again to take it back.
 - **Movie and series pages:** plot, rating, length or number of seasons, director or creator, full cast, where to stream it, and your own star rating.
 - **Search:** any movie or series in the TMDB catalogue, in two groups.
