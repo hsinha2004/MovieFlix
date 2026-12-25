@@ -74,7 +74,7 @@ assert react('junk').status_code == 400 and react('undo', '/swipe').status_code 
 
 # Discover saves the swipe and never sends back a card the browser already holds
 real_section, m._fetch_section = m._fetch_section, lambda path, params, limit, exclude_ids: []
-m.fetch_popular_movies = lambda limit=10, exclude_imdb_ids=None: [
+real_popular, m.fetch_popular_movies = m.fetch_popular_movies, lambda limit=10, exclude_imdb_ids=None: [
     {'imdb_id': i} for i in ('tmdb_2', 'tmdb_3', 'tmdb_4') if i not in exclude_imdb_ids]
 r = client.post('/swipe', data={'imdb_id': 'tmdb_2', 'action': 'like', 'shown': 'tmdb_2,tmdb_3'})
 assert r.json == {'success': True, 'movies': [{'imdb_id': 'tmdb_4'}]} and horror(8) == 1, r.json
@@ -397,8 +397,8 @@ with client.session_transaction() as s:
     s['user_id'] = 18
 m._fetch_section, m.get_streaming_providers = real_section, real_providers
 m.recommendations_cache.clear(), m.tmdb_cache.clear()
-show = lambda n, *genres: {'id': n, 'name': f'Show {n}', 'first_air_date': '2021-05-01', 'poster_path': '/s.jpg', 'genre_ids': list(genres), 'vote_average': 8, 'popularity': n}
-film = lambda n: {'id': n, 'title': f'Movie {n}', 'release_date': '2020-01-01', 'poster_path': '/m.jpg', 'genre_ids': [878], 'vote_average': 8, 'popularity': 50}
+show = lambda n, *genres: {'id': n, 'name': f'Show {n}', 'first_air_date': '2021-05-01', 'poster_path': '/s.jpg', 'backdrop_path': '/b.jpg', 'genre_ids': list(genres), 'vote_average': 8, 'popularity': n}
+film = lambda n: {'id': n, 'title': f'Movie {n}', 'release_date': '2020-01-01', 'poster_path': '/m.jpg', 'backdrop_path': '/b.jpg', 'genre_ids': [878], 'vote_average': 8, 'popularity': 50}
 asked = {}
 def tmdb(path, **params):
     asked.setdefault(path, []).append(params)
@@ -443,6 +443,46 @@ with m.app.test_request_context('/'):
     m.pick_home_genres, real_pick = lambda taste, day: ['Western'], m.pick_home_genres
     assert 'Popular in Western' in [s['title'] for s in m.build_home_sections('tv')]
     m.pick_home_genres = real_pick
+
+# Home: a row of series below the first row, and in the slideshow every second one is a series. Without a taste they are the trending ones
+def tmdb_both(path, **params):
+    if path in ('/movie/popular', '/trending/movie/week', '/discover/movie', '/movie/top_rated'):
+        start = 5000 + 100 * params.get('with_genres', 0)
+        return {'results': [film(start + n) for n in range(20)]}
+    return tmdb(path, **params)
+m.tmdb_get = tmdb_both
+def home_rows(user_id):
+    with client.session_transaction() as s:
+        s['user_id'] = user_id
+    m.recommendations_cache.clear(), m.tmdb_cache.clear()
+    page = client.get('/').text
+    rows = [(m.re.search(r'<h2[^>]*>([^<]+)', row)[1], set(m.re.findall(r'/movie/(tmdb|tv)_', row))) for row in page.split('<section class="row')[1:]]
+    slides = m.re.findall(r'<h2><a href="/movie/(tmdb|tv)_', page)
+    assert page.count('<span>Series</span>') == slides.count('tv')
+    return slides, rows
+slides, rows = home_rows(18)
+assert slides == ['tmdb', 'tv', 'tmdb', 'tv', 'tmdb'] and rows[:2] == [('Top picks for you', {'tmdb'}), ('Series for you', {'tv'})], (slides, rows)
+assert all(kinds == {'tmdb'} for title, kinds in rows if title != 'Series for you'), rows
+slides, rows = home_rows(98)
+assert slides == ['tmdb', 'tv', 'tmdb', 'tv', 'tmdb'] and rows[:2] == [('Trending this week', {'tmdb'}), ('Trending series', {'tv'})], (slides, rows)
+
+# Discover: only movies, only series, or a mix that takes turns. The mode goes along with every swipe
+m.fetch_popular_movies = real_popular
+def dealt(url, **post):
+    r = client.post(url, data=post) if post else client.get(url)
+    cards = r.json['movies'] if post else m.json.loads(m.re.search(r'id="deck-movies">(.*?)</script>', r.text, m.re.S)[1])
+    return ''.join('s' if m.is_series(x['imdb_id']) else 'm' for x in cards)
+for user_id in (18, 98):   # with and without a taste
+    with client.session_transaction() as s:
+        s['user_id'] = user_id
+    for _ in range(8):
+        assert dealt('/swipe?show=movies') == 'mmmmm' and dealt('/swipe?show=series') == 'sssss' and dealt('/swipe') in ('msmsm', 'smsms')
+    assert dealt('/swipe?show=series', imdb_id='tv_5', action='skip', shown='') == 'sssss'
+page = client.get('/swipe?show=series').text
+assert 'data-swipe-url="/swipe?show=series"' in page and page.count('aria-current="page">Series</a>') == 1 and 'aria-current="page">Mix</a>' in client.get('/swipe?show=junk').text
+m.tmdb_get = lambda path, **params: None if '/tv' in path else tmdb_both(path, **params)
+m.tmdb_cache.clear()
+assert dealt('/swipe') == 'mmmmm' and "can't load Discover" in client.get('/swipe?show=series').text.replace('&#39;', "'")   # one kind failing leaves the other
 with client.session_transaction() as s:
     s['user_id'] = 15
 
@@ -454,7 +494,7 @@ assert m.tmdb_cached('/x', page=1) == m.tmdb_cached('/x', page=1) == {'results':
 m.tmdb_cache = {key: (answer, when - 3601) for key, (answer, when) in m.tmdb_cache.items()}
 assert m.tmdb_cached('/x', page=1) == {'results': 1} and m.tmdb_cached('/x', page=1) == {'results': 3} and len(asked) == 3
 excluded = []
-m.get_swipe_movies = lambda exclude, count=5: excluded.extend(exclude) or []
+m.get_swipe_movies = lambda exclude, show: excluded.extend(exclude) or []
 client.get('/swipe')
 assert {'tmdb_2', 'tmdb_31'} <= set(excluded)
 

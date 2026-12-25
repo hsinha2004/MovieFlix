@@ -18,6 +18,7 @@ http_session.mount('https://', HTTPAdapter(max_retries=retries))
 http_session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
 
 from functools import lru_cache
+from itertools import zip_longest
 from datetime import date, datetime
 import time
 
@@ -501,7 +502,7 @@ def fetch_popular_movies(limit=10, exclude_imdb_ids=None):
 
 recommendations_cache = {}  # user_id -> {'movie' or 'tv': {'sections', 'timestamp'}}
 RECOMMENDATIONS_CACHE_DURATION = 600  # 10 min cache
-SLIDES = 5  # movies in the slideshow on Home, taken from its first row
+SLIDES = 5  # in the slideshow on Home and Series, taken from the first row. On Home every second one is a series
 
 def get_seen_ids(user_id, skipped=False):
     """Movies this user liked, passed on or rated: never suggested again. Skipped ones only stay out of Discover."""
@@ -562,22 +563,18 @@ def _get_genre_preference():
     valid = load_user_q_values(session.get('user_id', 1))
     return np.sum(valid, axis=0) if valid else None
 
-def get_taste():
-    """The logged-in user's score per genre, strongest first."""
+def get_taste(kind='movie'):
+    """The logged-in user's score per genre, strongest first. With 'tv' per TMDB genre for series, which adds up the genres of ours it stands for."""
     pref = _get_genre_preference()
-    scores = pref[:len(GENRES)].tolist() if pref is not None else [0] * len(GENRES)
-    return sorted(zip(GENRES, scores), key=lambda x: -x[1])
+    scores = dict(zip(GENRES, pref[:len(GENRES)].tolist() if pref is not None else [0] * len(GENRES)))
+    if kind == 'tv':
+        scores = {name: sum(scores[g] for g in ours) for name, (_, ours) in TV_GENRES.items()}
+    return sorted(scores.items(), key=lambda x: -x[1])
 
 def match_reason(genres, taste):
     """Up to two of the movie's genres this user likes, as 'Sci-Fi and Action'. Empty when none match."""
     names = {GENRE_ALIASES.get(g, g) for g in genres}
     return ' and '.join([g for g, score in taste if score > 0 and g in names][:2])
-
-def _get_top_genres(genre_preference, n=3):
-    """Return top N genre names from preference vector."""
-    genre_scores = list(zip(GENRES, genre_preference[:len(GENRES)]))
-    genre_scores.sort(key=lambda x: x[1], reverse=True)
-    return [g for g, s in genre_scores[:n] if s > 0]
 
 GENRE_IDS = {"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80, "Drama": 18, "Fantasy": 14, "Horror": 27, "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53,
              "Documentary": 99, "Family": 10751, "History": 36, "Music": 10402, "War": 10752, "Western": 37}
@@ -632,6 +629,20 @@ def pick_home_genres(taste, day):
     others = random.Random(day).sample(taste, len(taste))
     return [g for g, score in sorted(others, key=lambda x: -x[1]) if score >= 0][:GENRE_ROWS]
 
+def _top_picks(user_id, kind, genre_pref, limit, exclude_ids):
+    """What TMDB recommends next to this user's newest favorites, plus what is popular now, ranked by their taste.
+    Also returns those recommendations per favorite, as (its title, titles like it)."""
+    similar = []
+    for favorite in get_favorites(user_id, kind):
+        found = tmdb_cached(tmdb_path(favorite), append_to_response='recommendations')
+        if found:
+            similar.append((found.get('title') or found['name'], _stories(found['recommendations']['results'])))
+    path, params = popular('tv') if kind == 'tv' else ('/movie/popular', {})
+    pool = {}
+    for m in sum((movies for _, movies in similar), (tmdb_cached(path, **params, page=1) or {}).get('results', [])):
+        pool[adopt(m)] = m
+    return _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], limit, exclude_ids), similar
+
 def build_home_sections(kind='movie'):
     """The rows of Home, or with 'tv' those of Series. Both follow the same taste."""
     user_id = session.get('user_id', 1)
@@ -646,17 +657,7 @@ def build_home_sections(kind='movie'):
         sections = []
 
         if genre_pref is not None:
-            # What TMDB recommends next to this user's newest favorites, plus what is popular now, ranked by their taste
-            similar = []
-            for favorite in get_favorites(user_id, kind):
-                found = tmdb_cached(tmdb_path(favorite), append_to_response='recommendations')
-                if found:
-                    similar.append((found.get('title') or found['name'], _stories(found['recommendations']['results'])))
-            path, params = popular('tv') if kind == 'tv' else ('/movie/popular', {})
-            pool = {}
-            for m in sum((movies for _, movies in similar), (tmdb_cached(path, **params, page=1) or {}).get('results', [])):
-                pool[adopt(m)] = m
-            for_you = _take_movies([m for _, m in _score_candidates(pool.values(), genre_pref)], 12 + SLIDES, all_shown_ids)
+            for_you, similar = _top_picks(user_id, kind, genre_pref, 12 + SLIDES, all_shown_ids)
             if for_you:
                 sections.append({'title': 'Top picks for you', 'movies': for_you, 'personal': True})
             for title, movies in similar:
@@ -669,11 +670,7 @@ def build_home_sections(kind='movie'):
             sections.append({'title': 'Trending this week', 'movies': trending})
 
         day = date.today().toordinal()  # the same rows all day, so Back finds them where they were
-        taste = get_taste()
-        if kind == 'tv':
-            scores = dict(taste)
-            taste = [(name, sum(scores[g] for g in ours)) for name, (_, ours) in TV_GENRES.items()]
-        for genre in pick_home_genres(taste, day):
+        for genre in pick_home_genres(get_taste(kind), day):
             for page in (day % 10 + 1, 1):  # small genres, such as Western series, have only two pages
                 genre_movies = _fetch_genre_section(genre, page, 12, all_shown_ids, kind)
                 if len(genre_movies) >= 4:
@@ -683,6 +680,14 @@ def build_home_sections(kind='movie'):
         top_rated = _fetch_section(f'/{kind}/top_rated', {'page': 1}, 12, all_shown_ids)
         if top_rated:
             sections.append({'title': 'Highest rated', 'movies': top_rated})
+
+        if kind == 'movie':  # Home's one row of series, right below its first row
+            if genre_pref is not None:
+                series_row = {'title': 'Series for you', 'movies': _top_picks(user_id, 'tv', genre_pref, 12 + SLIDES, all_shown_ids)[0], 'personal': True}
+            else:
+                series_row = {'title': 'Trending series', 'movies': _fetch_section('/trending/tv/week', {'page': 1}, 12 + SLIDES, all_shown_ids)}
+            if series_row['movies']:
+                sections.insert(1, {**series_row, 'series': True})
 
         if not sections and kind == 'movie':
             others = fetch_popular_movies(20)
@@ -882,8 +887,9 @@ def home(kind='movie'):
     taste = get_taste()
     picks = []
     if sections:
-        first = sections[0]['movies']
-        picks = [m for m in first if m['backdrop']][:SLIDES] or first[:1]
+        rows = [sections[0], *(s for s in sections[1:] if s.get('series'))]
+        turns = zip_longest(*([m for m in s['movies'] if m['backdrop']] for s in rows))
+        picks = [m for turn in turns for m in turn if m][:SLIDES] or sections[0]['movies'][:1]
         sections = [{**s, 'movies': [m for m in s['movies'] if m not in picks]} for s in sections]
     response = make_response(render_template('recommendations.html', kind=kind, sections=sections, taste=taste, match_reason=match_reason,
                                              slides=[(m, match_reason(m['genres'], taste)) for m in picks]))
@@ -896,28 +902,40 @@ def home(kind='movie'):
 def series():
     return home('tv')
 
-def get_swipe_movies(exclusion_list, count=5):
-    """Up to `count` movies to judge next. Several at once, so quick swipes always have a card waiting."""
-    genre_pref = _get_genre_preference()
+def get_swipe_movies(exclusion_list, show='mix', count=5):
+    """Up to `count` titles to judge next. Several at once, so quick swipes always have a card waiting."""
+    if show == 'mix':  # taking turns. The browser often needs only the first one, so which kind starts is random
+        both = [get_swipe_movies(exclusion_list, one, count) for one in random.sample(['movies', 'series'], 2)]
+        return [m for turn in zip_longest(*both) for m in turn if m][:count]
+
+    kind = 'tv' if show == 'series' else 'movie'
+    top_genres = [g for g, score in get_taste(kind)[:2] if score > 0]
     candidates = []
-    
-    # 75% chance for personalized recommendation, 25% for random popular movie
-    if genre_pref is not None and random.random() < 0.75:
-        top_genres = _get_top_genres(genre_pref, n=2)
-        if top_genres:
-            genre = random.choice(top_genres)
-            candidates = _fetch_genre_section(genre, random.randint(1, 10), 20, exclusion_list)
-            
+
+    # 75% chance for personalized recommendation, 25% for random popular titles
+    if top_genres and random.random() < 0.75:
+        genre = random.choice(top_genres)
+        candidates = (_fetch_genre_section(genre, random.randint(1, 10), 20, exclusion_list, kind)
+                      or _fetch_genre_section(genre, 1, 20, exclusion_list, kind))  # small genres have few pages
+
     # Fallback or 25% random branch
-    if not candidates:
+    if not candidates and kind == 'tv':
+        path, params = popular('tv')
+        candidates = _fetch_section(path, {**params, 'page': random.randint(1, 10)}, 20, exclusion_list)
+    elif not candidates:
         candidates = fetch_popular_movies(limit=20, exclude_imdb_ids=exclusion_list)
-        
+
     return random.sample(candidates, min(count, len(candidates)))
+
+SWIPE_MODES = ('mix', 'movies', 'series')
 
 @app.route('/swipe', methods=['GET', 'POST'])
 @login_required
 def swipe():
     user_id = session['user_id']
+    show = request.args.get('show')
+    if show not in SWIPE_MODES:
+        show = 'mix'
     try:
         if request.method == 'POST':
             imdb_id = request.form.get('imdb_id')
@@ -929,7 +947,7 @@ def swipe():
             set_reaction(user_id, imdb_id, action)
 
         # 'shown' = cards the browser already holds, some not judged yet
-        movies = get_swipe_movies(get_seen_ids(user_id, skipped=True) | set(request.form.get('shown', '').split(',')))
+        movies = get_swipe_movies(get_seen_ids(user_id, skipped=True) | set(request.form.get('shown', '').split(',')), show)
     except sqlite3.Error as e:
         logger.error(f"Database error in swipe: {e}")
         if request.method == 'POST':
@@ -939,7 +957,7 @@ def swipe():
 
     if request.method == 'POST':
         return jsonify({'success': True, 'movies': movies})
-    return render_template('swipe.html', movies=movies, taste=get_taste())
+    return render_template('swipe.html', movies=movies, taste=get_taste(), show=show, modes=SWIPE_MODES)
 
 @app.route('/feedback', methods=['POST'])
 @login_required

@@ -281,7 +281,8 @@ if (deck) {
             deck.classList.toggle('ended', ended);
         }
         if (swipeUrl) $('.deck-retry', deck).hidden = !!current || saving > 0;
-        set('h2', current ? current.title : saving ? 'Finding more movies' : "We can't load more movies right now. Try again in a few minutes.");
+        set('h2', current ? current.title : saving ? 'Finding more' : "We can't load more right now. Try again in a few minutes.");
+        set('.kind', current?.imdb_id.startsWith('tv_') ? 'Series' : '');
         set('.year', current && current.year !== 'N/A' ? current.year : '');
         set('.rating output', current && current.rating !== 'N/A' ? current.rating : '');
         set('.genres', current ? current.genres.slice(0, 2).join(', ') : '');

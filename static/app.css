@@ -180,6 +180,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .deck-buttons { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; max-width: 440px; margin: 16px auto 0; }
 .deck-buttons .btn { flex: 1 1 0; min-width: max-content; min-height: 56px; padding: 0 4px; }  /* very large text wraps instead of being cut */
 .deck-buttons #undoBtn { flex: 0 0 56px; }
+@media (max-width: 359px) { .deck-buttons { gap: 6px; } .deck-buttons #undoBtn { flex-basis: 48px; } }  /* all four in one line, or Like ends up under the tab bar */
 .btn-like { background: var(--like); color: var(--on-like); }
 .btn-like:hover { background: var(--like-hover); }
 .btn-like .icon { fill: currentColor; }

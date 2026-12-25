@@ -10,9 +10,9 @@ By Harsh Sinha and Ankit Kumar.
 
 ## What it does
 
-- **Discover:** judge one movie at a time by swiping, clicking or pressing the arrow keys. Skip a movie you haven't seen: it changes nothing about your taste. Undo takes back the last one.
+- **Discover:** judge one title at a time: movies, series or a mix of both. Do it by swiping, clicking or pressing the arrow keys. Skip one you haven't seen: it changes nothing about your taste. Undo takes back the last one.
 - **Your taste:** a bar for each of your top genres. The bars move with every like, pass and undo, so you can see what the app has learned.
-- **Home:** a slideshow of five top picks, each with the reason it was picked, then rows: more top picks, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
+- **Home:** a slideshow of five top picks, movies and series in turn, each with the reason it was picked, then rows: more top picks, series for you, movies like the ones you enjoyed ("Because you liked ..."), trending movies, eight genres with your favourites first, and the highest rated.
 - **Series:** the same kind of page for TV series. It follows the same taste, so your movie likes count here too. News, talk shows, soaps and reality shows are left out.
 - **My list:** every movie and series you liked, passed on or rated, newest first. Press a lit heart or cross again to take it back.
 - **Movie and series pages:** plot, rating, length or number of seasons, director or creator, full cast, where to stream it, and your own star rating.
@@ -29,7 +29,7 @@ MovieFlix learns preferences from rewards. It is a simple, explainable method, n
 3. The sum of a user's rewards is their taste: one score per genre.
 4. Your two newest favourites (a like, or 4 or 5 stars) bring in the movies TMDB recommends next to them. Those and this week's popular movies are ranked by how well their genres match your taste, with a small boost for recent and well-rated ones.
 5. A movie you liked, passed on or rated is never suggested again. A skipped one only stays out of Discover.
-6. In Discover, about one batch in four ignores your taste and shows popular movies instead, so new genres still turn up.
+6. In Discover, about one batch in four ignores your taste and shows popular titles instead, so new genres still turn up.
 
 Each user's likes affect only their own suggestions. The table that stores the rewards is named `q_table_users`, but the method has no states or future rewards, so it is not Q-learning in the strict sense.
 

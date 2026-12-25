@@ -27,8 +27,8 @@
 <img src="https://image.tmdb.org/t/p/w1280{{ path }}" srcset="https://image.tmdb.org/t/p/w780{{ path }} 780w, https://image.tmdb.org/t/p/w1280{{ path }} 1280w, https://image.tmdb.org/t/p/w1920_and_h800_multi_faces{{ path }} 1920w" sizes="100vw" alt="" draggable="false"{{ kwargs|xmlattr }} onerror="this.onerror=null; this.srcset=''">
 {%- endmacro %}
 
-{% macro facts(movie) -%}
-<p class="facts">{% if movie.year and movie.year != 'N/A' %}<span>{{ movie.year }}</span>{% endif %}{% if movie.rating != 'N/A' %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ movie.rating }}</span>{% endif %}</p>
+{% macro facts(movie, badge=false) -%}
+<p class="facts">{% if badge and movie.imdb_id.startswith('tv_') %}<span>Series</span>{% endif %}{% if movie.year and movie.year != 'N/A' %}<span>{{ movie.year }}</span>{% endif %}{% if movie.rating != 'N/A' %}<span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> {{ movie.rating }}</span>{% endif %}</p>
 {%- endmacro %}
 
 {# mine: 'like' or 'dislike' when the user already reacted #}
@@ -70,8 +70,8 @@
 {% endmacro %}
 
 {# saves=false is the landing page's try-it version #}
-{% macro deck(movies, saves=true) %}
-<div class="deck"{% if saves %} data-swipe-url="{{ url_for('swipe') }}" data-undo-url="{{ url_for('feedback') }}"{% endif %}>
+{% macro deck(movies, saves=true, show='mix') %}
+<div class="deck"{% if saves %} data-swipe-url="{{ url_for('swipe', show=show) }}" data-undo-url="{{ url_for('feedback') }}"{% endif %}>
     <script type="application/json" id="deck-movies">{{ movies|tojson }}</script>
     <div class="deck-stack">
         {% set next = movies[1] or movies[0] %}
@@ -85,7 +85,7 @@
     <div class="deck-info">
         <div aria-live="polite">
             <h2>{{ movies[0].title }}</h2>
-            <p class="facts"><span class="year"></span><span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> <output></output></span><span class="genres"></span></p>
+            <p class="facts"><span class="kind"></span><span class="year"></span><span class="rating">{{ icon('star') }}<span class="visually-hidden">Rated</span> <output></output></span><span class="genres"></span></p>
         </div>
         <p class="overview"></p>
         <div class="deck-buttons">
@@ -94,7 +94,7 @@
             {% if saves %}<button type="button" class="btn btn-quiet" id="skipBtn">Skip</button>{% endif %}
             <button type="button" class="btn btn-like" id="likeBtn" aria-keyshortcuts="ArrowRight">{{ icon('heart') }}Like</button>
         </div>
-        {% if saves %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe') }}">Try again</a></p>{% endif %}
+        {% if saves %}<p class="deck-retry" hidden><a class="btn" href="{{ url_for('swipe', show=show) }}">Try again</a></p>{% endif %}
         <p class="deck-hint">{% if saves %}Not seen it, or not sure? Skip doesn't change your taste.<br>{% endif %}You can also drag the poster, or press the left and right arrow keys.</p>
     </div>
 </div>
