@@ -1312,15 +1312,19 @@ def find_room_films(user_ids, past):
 
 def streaming_note(film, people):
     """Who can stream this film of a room, for its card: ("Ben can't stream this", 'Ana: Netflix'). Empty when nobody ticked a service."""
-    on = {p['name']: film['on'][str(p['id'])] for p in people if str(p['id']) in film['on']}  # as it was when the films were found
-    have, lack = [name for name in on if on[name]], [name for name in on if not on[name]]
+    on = [(p['name'], film['on'][str(p['id'])]) for p in people if str(p['id']) in film['on']]  # as it was when the films were found
+    have, lack = [name for name, theirs in on if theirs], [name for name, theirs in on if not theirs]
     if not on:
         return '', ''
     can = f"{listed(lack)} can't stream this" if lack else f"{'Everyone' if len(on) == len(people) else listed(have)} can stream this"
-    return can, ', '.join(f"{name}: {service_names(on[name])}" for name in have)
+    return can, ', '.join(f"{name}: {service_names(theirs)}" for name, theirs in on if theirs)
 
 def service_names(ids):
     return ' or '.join(name for i, name in SERVICES.items() if i in ids)
+
+def shown_name(username):
+    """What others see. Some older accounts have an email address as username: of that only the first letters."""
+    return (re.match(r'[^\W\d_]+', username) or ['A friend'])[0] if '@' in username else username
 
 def get_room(code):
     """The room with this code and the people in it, or None. Its phase is 'lobby', then 'vote', then 'winner'."""
@@ -1332,7 +1336,7 @@ def get_room(code):
         return None
     host, films, past, winner = found
     services = get_services([p[0] for p in people])
-    people = [{'id': user_id, 'name': name, 'votes': votes, 'services': services[user_id]} for user_id, name, votes in people]
+    people = [{'id': user_id, 'name': shown_name(name), 'votes': votes, 'services': services[user_id]} for user_id, name, votes in people]
     room = {'code': code, 'host': host, 'films': json.loads(films or '[]'), 'past': json.loads(past), 'winner': winner, 'people': people,
             'phase': 'lobby' if films is None else 'vote' if winner is None else 'winner',
             'host_name': next((p['name'] for p in people if p['id'] == host), '')}

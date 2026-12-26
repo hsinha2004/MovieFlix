@@ -694,6 +694,30 @@ ana.post(code + '/find')
 assert state(ana)['key'] == 'lobby-10' and 'find films right now' in ana.get(code).text
 m.tmdb_get = tmdb_night
 
+# Some older accounts have an email address as username. Nobody ever sees it, from the invite to the winner, and two people may share a short name
+m.tmdb_cache.clear()
+mails = ['mia.r99@mail.example', 'mia77@mail.example']
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.executemany("INSERT INTO users (username, password) VALUES (?, ?)", [(name, m.generate_password_hash('long enough')) for name in mails])
+mia, other, visitor = m.app.test_client(), m.app.test_client(), m.app.test_client()
+for browser, name in zip((mia, other), mails):
+    assert browser.post('/login', data={'username': name, 'password': 'long enough'}).status_code == 302
+ana_code, code = code, mia.post('/movie-night', data={'service': '8'}).headers['Location']
+visitor.get(code)
+seen = [visitor.get('/register').text, other.get(code).text]
+assert 'mia invited you to a movie night' in seen[0] and 'movie night</h1>' in seen[1]
+other.post(code + '/join', data={'service': '350'})
+seen += [b.get(path).text for b in (mia, other) for path in (code, code + '/state', '/movie-night')]
+mia.post(code + '/find')
+assert cards(other)[0]['streams'] == ["mia can't stream this", 'mia: Netflix']
+seen += [other.get(code).text, other.get(code + '/state').text]
+vote(other, cards(other)[0]['imdb_id']), mia.post(code + '/finish')
+seen += [other.get(code).text, mia.get(code).text]
+assert '1 of 2 liked it' in seen[-1] and not any(part in page for page in seen for part in ('mail.example', 'r99', 'mia77'))
+assert [m.shown_name(n) for n in ('Ana_1', 'old user!', '42@mail.example', 'zoë.b@mail.example')] == ['Ana_1', 'old user!', 'A friend', 'zoë']
+mia.post(code + '/leave')
+code = ana_code
+
 # At most ten people, five rooms per host, no raw template code. A room closes with its host or after a week
 for n in range(9):
     person(f'Guest{n}')[0].post(code + '/join')
