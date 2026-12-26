@@ -38,8 +38,9 @@ app.config['TEMPLATES_AUTO_RELOAD'] = False
 app.jinja_env.globals['asset_version'] = int(max(f.stat().st_mtime for f in os.scandir(app.static_folder)))
 app.config['SESSION_COOKIE_SECURE'] = True  # browsers still accept it on http://127.0.0.1
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['PERMANENT_SESSION_LIFETIME'] = 30 * 86400  # signed in for 30 days, also after the browser closes
-app.config['SESSION_REFRESH_EACH_REQUEST'] = False  # else a slow answer that lands after Sign out signs you back in
+app.config['PERMANENT_SESSION_LIFETIME'] = LOGIN_SECONDS = 30 * 86400  # signed in for 30 days, also after the browser closes
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False  # one cookie per login, not one per page
+app.config['MAX_CONTENT_LENGTH'] = 100_000  # bytes. Our forms hold a few hundred, and nobody uploads files
 
 @app.after_request
 def add_cache_headers(response):
@@ -72,6 +73,16 @@ def block_cross_site_posts():
     if not allowed:
         return render_template('error.html', title="That request came from another site",
                                message="Nothing was changed. Open MovieFlix and try again from there."), 403
+
+@app.before_request
+def drop_ended_login():
+    """A login ends here too, not only in the browser: after Sign out or a new password, a copy of its cookie opens nothing."""
+    if request.endpoint == 'static' or 'user_id' not in session:
+        return
+    with sqlite3.connect(DB_PATH) as conn:
+        if not conn.execute("SELECT 1 FROM logins WHERE token = ? AND user_id = ? AND at > ?",
+                            (session.get('login'), session['user_id'], int(time.time()) - LOGIN_SECONDS)).fetchone():
+            session.clear()
 
 class HideKeyFormatter(logging.Formatter):
     """TMDB takes the key in the URL, so its errors quote it. Hides it in every log line, tracebacks included."""
@@ -763,7 +774,8 @@ def init_db():
                          user_id TEXT,
                          imdb_id TEXT,
                          rating INTEGER)''')
-        conn.execute('CREATE TABLE IF NOT EXISTS login_attempts (username TEXT COLLATE NOCASE, at INTEGER)')
+        conn.execute('CREATE TABLE IF NOT EXISTS attempts (username TEXT COLLATE NOCASE, ip TEXT, at INTEGER)')
+        conn.execute('CREATE TABLE IF NOT EXISTS logins (token TEXT PRIMARY KEY, user_id INTEGER, at INTEGER)')
         # Movie night. films: what the room votes on, NULL before that. past: films of earlier rounds. winner: NULL until the votes are in
         conn.execute('CREATE TABLE IF NOT EXISTS services (user_id INTEGER PRIMARY KEY, ids TEXT)')
         conn.execute("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, host INTEGER, films TEXT, past TEXT DEFAULT '[]', winner TEXT, created INTEGER)")
@@ -838,18 +850,44 @@ def landing():
     genres = sorted(GENRES, key=lambda g: -sum(g in m['genres'] for m in movies))
     return render_template('landing.html', movies=movies, taste=[(g, 0) for g in genres])
 
-MAX_LOGIN_ATTEMPTS = 5
+MAX_LOGIN_ATTEMPTS = 5    # for one username from one address: a stranger's wrong guesses never lock the owner out
+MAX_ADDRESS_ATTEMPTS = 50   # for all usernames from one address, new accounts included. A whole class may share one
+MAX_NAME_ATTEMPTS = 50      # for one username from all addresses
 LOGIN_LOCK_SECONDS = 15 * 60
+NO_PASSWORD = generate_password_hash(secrets.token_hex())
 
-def claim_login_attempt(username):
-    """Use up one login attempt; False when the username is locked. One INSERT, so parallel guesses can't slip past."""
-    # shortcut: locks per username, so a stranger can lock someone out for 15 min; add the client IP if that gets abused
+def visitor_address():
+    """PythonAnywhere's proxy puts the visitor's address in this header, over anything they send themselves."""
+    # shortcut: a host whose proxy passes the header on unchecked lets visitors make one up; then read what that host documents
+    return request.headers.get('X-Real-IP') or request.remote_addr
+
+def claim_attempt(username=None):
+    """Use up one try to sign in, or without a username to sign up; False after too many. One INSERT, so parallel tries can't slip past."""
     now = int(time.time())
     with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("DELETE FROM login_attempts WHERE at <= ?", (now - LOGIN_LOCK_SECONDS,))
-        return conn.execute("""INSERT INTO login_attempts SELECT ?, ?
-                               WHERE (SELECT COUNT(*) FROM login_attempts WHERE username = ?) < ?""",
-                            (username, now, username, MAX_LOGIN_ATTEMPTS)).rowcount == 1
+        conn.execute("DELETE FROM attempts WHERE at <= ?", (now - LOGIN_LOCK_SECONDS,))
+        return conn.execute("""INSERT INTO attempts (username, ip, at) SELECT :name, :ip, :now
+                               WHERE (SELECT COUNT(*) FROM attempts WHERE username = :name AND ip = :ip) < :both
+                               AND (SELECT COUNT(*) FROM attempts WHERE ip = :ip) < :address
+                               AND (SELECT COUNT(*) FROM attempts WHERE username = :name) < :each""",
+                            {'name': username and username.strip()[:64], 'ip': visitor_address(), 'now': now, 'both': MAX_LOGIN_ATTEMPTS,
+                             'address': MAX_ADDRESS_ATTEMPTS, 'each': MAX_NAME_ATTEMPTS}).rowcount == 1
+
+def too_many_attempts(page):
+    flash('Too many tries. Wait 15 minutes, then try again.', 'error')
+    return render_template(page), 429
+
+def sign_in(user_id, username):
+    """Start a login on this device, then go Home, or to the room whose link brought this visitor here."""
+    token, now = secrets.token_hex(16), int(time.time())
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM attempts WHERE username = ? AND ip = ?", (username.strip()[:64], visitor_address()))
+        conn.execute("DELETE FROM logins WHERE at <= ?", (now - LOGIN_SECONDS,))
+        conn.execute("INSERT INTO logins (token, user_id, at) VALUES (?, ?, ?)", (token, user_id, now))
+    session.permanent = True
+    session.update(user_id=user_id, username=username, login=token)
+    code = session.pop('invited', None)
+    return redirect(url_for('room', code=code) if code and get_room(code) else url_for('home'))
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -858,20 +896,15 @@ def login():
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
-        attempt_key = username.strip()[:64]
-        if not claim_login_attempt(attempt_key):
-            flash('Too many wrong passwords. Wait 15 minutes, then try again.', 'error')
-            return render_template('login.html'), 429
+        if not claim_attempt(username):
+            return too_many_attempts('login.html')
         with sqlite3.connect(DB_PATH) as conn:
             # Exact match first: older accounts may differ only by case
             user = conn.execute("""SELECT id, password, username FROM users WHERE username COLLATE NOCASE IN (?, ?)
                                    ORDER BY username = ? DESC LIMIT 1""", (username, username.strip(), username)).fetchone()
-            if user and check_password_hash(user[1], password):
-                conn.execute("DELETE FROM login_attempts WHERE username = ?", (attempt_key,))
-                session.permanent = True
-                session['user_id'] = user[0]
-                session['username'] = user[2]
-                return after_sign_in()
+        # An unknown name is checked too, or its quicker answer would tell that nobody has it
+        if check_password_hash(user[1] if user else NO_PASSWORD, password) and user:
+            return sign_in(user[0], user[2])
         flash('Invalid username or password.', 'error')
     return render_template('login.html')
 
@@ -886,23 +919,46 @@ def register():
             flash('Use 3 to 30 letters, numbers or underscores for the username.', 'error')
         elif len(password) < 8:
             flash('Use at least 8 characters for the password.', 'error')
+        elif not claim_attempt():
+            return too_many_attempts('register.html')
         else:
             with sqlite3.connect(DB_PATH) as conn:
                 created = conn.execute("""INSERT INTO users (username, password) SELECT ?, ?
                                           WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = ? COLLATE NOCASE)""",
                                        (username, generate_password_hash(password), username))
             if created.rowcount == 1:
-                session.permanent = True
-                session['user_id'] = created.lastrowid
-                session['username'] = username
-                return after_sign_in()
+                return sign_in(created.lastrowid, username)
             flash("That username is taken. Choose another, or sign in if it's yours.", 'error')
     return render_template('register.html')
 
 @app.route('/logout', methods=['POST'])
 def logout():
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM logins WHERE token = ?", (session.get('login'),))
     session.clear()
     return redirect(url_for('landing'))
+
+@app.route('/password', methods=['GET', 'POST'])
+@login_required
+def password():
+    """Change the password. Ends every login of this account, so it also throws out whoever got in with the old one."""
+    if request.method == 'POST':
+        user_id, username, new = session['user_id'], session['username'], request.form['new_password']
+        if len(new) < 8:
+            flash('Use at least 8 characters for the new password.', 'error')
+        elif not claim_attempt(username):
+            return too_many_attempts('password.html')
+        else:
+            with sqlite3.connect(DB_PATH) as conn:
+                right = check_password_hash(conn.execute("SELECT password FROM users WHERE id = ?", (user_id,)).fetchone()[0], request.form['password'])
+                if right:
+                    conn.execute("UPDATE users SET password = ? WHERE id = ?", (generate_password_hash(new), user_id))
+                    conn.execute("DELETE FROM logins WHERE user_id = ?", (user_id,))
+            if right:
+                flash('Your password is changed. Your other devices are signed out.', 'success')
+                return sign_in(user_id, username)
+            flash("That isn't your current password.", 'error')
+    return render_template('password.html')
 
 @app.route('/')
 @login_required
@@ -1303,11 +1359,6 @@ def count_votes(conn, code, early=False):
 def room_closed():
     return render_template('error.html', title="This room is closed",
                            message="The host closed it, it is older than a week, or the link is wrong."), 404
-
-def after_sign_in():
-    """Home, or the room whose link brought this visitor here."""
-    code = session.pop('invited', None)
-    return redirect(url_for('room', code=code) if code and get_room(code) else url_for('home'))
 
 @app.route('/movie-night', methods=['GET', 'POST'])
 @login_required

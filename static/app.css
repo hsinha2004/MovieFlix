@@ -121,6 +121,7 @@ a { color: inherit; text-underline-offset: .2em; }
 .credits { display: flex; align-items: center; gap: 12px; padding: 20px var(--gutter); border-top: 1px solid var(--hair); font-size: var(--t-sm); color: var(--ink-2); }
 .credits a { padding-block: 16px; margin-block: -16px; }  /* a small logo, but easy to hit */
 .credits img { height: 12px; }
+.credits-account { margin-left: auto; white-space: nowrap; color: var(--ink); }
 
 .toast { opacity: 0; pointer-events: none; transition: opacity .15s; position: fixed; left: 50%; bottom: calc(24px + var(--tabbar)); translate: -50%; z-index: 30; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; background: var(--ink); color: var(--wall); border-radius: 6px; font-weight: 600; box-shadow: var(--shadow); }
 .toast.on { opacity: 1; pointer-events: auto; transition-duration: .25s; }  /* never display: none or visibility: hidden, or screen readers miss the first message */
@@ -209,8 +210,10 @@ a { color: inherit; text-underline-offset: .2em; }
     .tabbar .icon { width: 24px; height: 24px; }
     .tabbar [aria-current] { color: var(--action); }
     .page { padding-top: 12px; padding-bottom: 40px; }
-    .credits { align-items: flex-start; }
+    .credits { align-items: flex-start; flex-wrap: wrap; }
     .credits img { margin-top: 5px; }
+    .credits span { flex: 1 1 60%; }
+    .credits-account { margin-left: 0; }  /* on its own line */
 }
 @media (min-width: 768px) {
     .has-tabs .header { position: sticky; top: 0; z-index: 20; view-transition-name: header; }

@@ -41,6 +41,13 @@ m.save_taste(4, 'tmdb_6')
 again = np.sum(m.load_user_q_values(4), axis=0)
 assert again[m.GENRES.index('War')] == 1 and again[m.GENRES.index('Action')] == 1 and m.get_favorites(4) == ['tmdb_6', 'tmdb_7']
 
+def enter(browser, user_id):
+    """Sign this browser in as this user, without an account."""
+    with m.sqlite3.connect(m.DB_PATH) as conn:
+        conn.execute("INSERT OR REPLACE INTO logins VALUES (?, ?, ?)", (f'test {user_id}', user_id, int(m.time.time())))
+    with browser.session_transaction() as s:
+        s.update(user_id=user_id, login=f'test {user_id}')
+
 client = m.app.test_client()
 real_format, real_details = m.format_movie, m.get_movie_details
 
@@ -50,8 +57,7 @@ with m.sqlite3.connect(m.DB_PATH) as conn:
     assert conn.execute("SELECT COUNT(*) FROM preferences").fetchone()[0] == 0
 
 # Feedback is saved under the logged-in user
-with client.session_transaction() as s:
-    s['user_id'] = 7
+enter(client, 7)
 client.post('/feedback', data={'imdb_id': 'tmdb_2', 'action': 'like'})
 with m.sqlite3.connect(m.DB_PATH) as conn:
     assert conn.execute("SELECT user_id FROM preferences").fetchall() == [(7,)]
@@ -65,8 +71,7 @@ def horror(user_id):
     return sum(q[m.GENRES.index('Horror')] for q in m.load_user_q_values(user_id))
 def react(action, path='/feedback', movie='tmdb_2'):
     return client.post(path, data={'imdb_id': movie, 'action': action}, headers={'X-Requested-With': 'XMLHttpRequest'})
-with client.session_transaction() as s:
-    s['user_id'] = 8
+enter(client, 8)
 for action, expected in [('like', 1), ('like', 1), ('dislike', -1), ('undo', 0), ('undo', 0)]:
     assert react(action).json == {'success': True}
     assert horror(8) == expected, (action, horror(8))
@@ -92,8 +97,7 @@ assert horror(8) == 1 and m.get_seen_ids(8) == {'tmdb_2'}
 # A changed rating replaces the old one, and the movie page remembers it
 m.movie_cache['tmdb_2'] = {'Title': 'Test', 'Runtime': 136, 'imdbRating': 8.268, 'Language': 'en'}
 real_providers, m.get_streaming_providers = m.get_streaming_providers, lambda *a, **k: []
-with client.session_transaction() as s:
-    s['user_id'] = 9
+enter(client, 9)
 client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '5'})
 client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '4'})
 assert horror(9) == 0.5, horror(9)
@@ -140,8 +144,7 @@ assert m.match_reason(['Horror'], taste) == ''
 
 # Every page renders, with and without movies
 movie = {**fmt, 'backdrop': '/b.jpg', 'overview': 'Plot'}
-with client.session_transaction() as s:
-    s['user_id'] = 12
+enter(client, 12)
 real_home = m.build_home_sections
 m.build_home_sections = lambda kind: [{'title': 'Top picks for you', 'personal': True, 'movies': [
     {**movie, 'title': 'No still', 'backdrop': ''}, *({**movie, 'title': f'Film {n}'} for n in range(7))]}]
@@ -207,8 +210,31 @@ assert [auth('/login', n, 'wrong').status_code for n in ('Newbie_1', 'newbie_1',
 assert auth('/login', 'Newbie_1', 'long enough').status_code == 429
 assert auth('/login', 'twin', 'second').status_code == 302
 with m.sqlite3.connect(m.DB_PATH) as conn:
-    conn.execute("UPDATE login_attempts SET at = at - ?", (m.LOGIN_LOCK_SECONDS,))
+    conn.execute("UPDATE attempts SET at = at - ?", (m.LOGIN_LOCK_SECONDS,))
 assert auth('/login', 'Newbie_1', 'long enough').status_code == 302
+
+# A stranger's wrong guesses lock only the stranger out, until many addresses guess together
+limits, m.MAX_ADDRESS_ATTEMPTS, m.MAX_NAME_ATTEMPTS = (m.MAX_ADDRESS_ATTEMPTS, m.MAX_NAME_ATTEMPTS), 12, 12   # lower, as every try hashes a password
+def try_login(name, password, address):
+    return m.app.test_client().post('/login', data={'username': name, 'password': password}, headers={'X-Real-IP': address}).status_code
+assert [try_login('Newbie_1', 'wrong', '6.6.6.6') for _ in range(6)] == [200] * 5 + [429] and try_login('Newbie_1', 'long enough', '7.7.7.7') == 302
+assert try_login('Newbie_1', 'long enough', '6.6.6.6') == 429
+assert [try_login('Newbie_1', 'wrong', f'8.8.8.{n // 5}') for n in range(8)].count(200) == 7 and try_login('Newbie_1', 'long enough', '7.7.7.7') == 429
+# One address gets so many tries in all, new accounts included; other addresses go on
+before = user_count()
+tries = [m.app.test_client().post('/register', data={'username': f'many_{n}', 'password': 'long enough'}, headers={'X-Real-IP': '9.9.9.9'}).status_code for n in range(14)]
+assert tries == [302] * 12 + [429] * 2 and user_count() == before + 12
+assert try_login('twin', 'second', '9.9.9.9') == 429 and try_login('twin', 'second', '7.7.7.7') == 302
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("DELETE FROM attempts")
+m.MAX_ADDRESS_ATTEMPTS, m.MAX_NAME_ATTEMPTS = limits
+# An unknown name costs a password check too, so the time doesn't tell which names exist
+checks, real_check = [], m.check_password_hash
+m.check_password_hash = lambda *a: checks.append(a) or real_check(*a)
+assert auth('/login', 'nobody_here', 'wrong').status_code == 200 and len(checks) == 1
+m.check_password_hash = real_check
+# Nobody can send us more than a form holds
+assert m.app.test_client().post('/login', data={'username': 'x', 'password': 'y' * 200_000}).status_code == 413
 
 # Signing in or up lasts 30 days, set once: later pages never send the cookie again. Sign out deletes it
 def cookie_days(r):
@@ -218,12 +244,32 @@ assert cookie_days(auth('/register', 'stays_in', 'long enough')) == 30
 c = m.app.test_client()
 assert cookie_days(c.post('/login', data={'username': 'stays_in', 'password': 'long enough'})) == 30
 assert all('Set-Cookie' not in c.get(path).headers for path in ('/search', '/my-movies', '/static/app.css'))
+copied, inside = m.app.test_client(), lambda browser: browser.get('/search').status_code == 200
+copied.set_cookie('session', c.get_cookie('session').value)
+laptop = m.app.test_client()
+laptop.post('/login', data={'username': 'stays_in', 'password': 'long enough'})
+assert inside(copied) and inside(laptop)
 r = c.post('/logout')
+assert not inside(copied) and inside(laptop)   # a copy of the cookie ends with it, other devices stay in
 assert r.headers['Set-Cookie'].startswith('session=;') and c.get_cookie('session') is None and c.get('/search').location.endswith('/landing')
 
+# A new password needs the old one, and signs every other device out
+def change(browser, old, new):
+    return browser.post('/password', data={'password': old, 'new_password': new})
+c.post('/login', data={'username': 'stays_in', 'password': 'long enough'})
+copied.set_cookie('session', c.get_cookie('session').value)
+assert m.app.test_client().get('/password').location.endswith('/landing') and 'value="stays_in"' in c.get('/password').text
+assert 'your current password' in change(c, 'a wrong one', 'even longer').text and 'at least 8' in change(c, 'long enough', 'short').text
+assert inside(laptop) and auth('/login', 'stays_in', 'long enough').status_code == 302
+assert change(c, 'long enough', 'even longer').status_code == 302 and inside(c) and not inside(laptop) and not inside(copied)
+assert [auth('/login', 'stays_in', pw).status_code for pw in ('long enough', 'even longer')] == [200, 302]
+# A login also ends here after 30 days, whatever the cookie says
+with m.sqlite3.connect(m.DB_PATH) as conn:
+    conn.execute("UPDATE logins SET at = at - ?", (m.LOGIN_SECONDS,))
+assert not inside(c)
+
 # Forms from other websites are refused and change nothing; our own still work
-with client.session_transaction() as s:
-    s['user_id'] = 10
+enter(client, 10)
 for headers, status in [({'Sec-Fetch-Site': 'cross-site'}, 403), ({'Sec-Fetch-Site': 'same-site'}, 403),
                         ({'Origin': 'https://evil.example'}, 403), ({'Origin': 'null'}, 403),
                         ({'Sec-Fetch-Site': 'same-origin'}, 302), ({'Origin': 'http://localhost'}, 302)]:
@@ -278,8 +324,7 @@ for get, answer in ((broken, None), (lambda *a, **k: Answer, {'ok': 1}), (broken
 assert m.tmdb_get('/x') is None and len(calls) == 3
 m.tmdb_failed_at -= m.TMDB_PAUSE_SECONDS
 assert m.tmdb_get('/x') is None and len(calls) == 4
-with client.session_transaction() as s:
-    s['user_id'] = 13
+enter(client, 13)
 assert "can't search right now" in client.get('/search?q=alien').text.replace('&#39;', "'")
 
 # An empty or half-built Home page is never kept; a full one is
@@ -309,16 +354,14 @@ assert client.post('/rate', data={'imdb_id': 'tmdb_404', 'rating': '5'}).status_
 assert react('like', movie='tmdb_31').status_code == 200 and rows() == [1, 0, 1]
 
 # Favorites are the newest likes and 4-5 star ratings; an undone like and a low rating are not
-with client.session_transaction() as s:
-    s['user_id'] = 14
+enter(client, 14)
 react('like', movie='tmdb_2'), react('like', movie='tmdb_31')
 assert m.get_favorites(14) == ['tmdb_31', 'tmdb_2']
 react('undo', movie='tmdb_31')
 assert m.get_favorites(14) == ['tmdb_2']
 
 # A favorite brings its own row. Rated movies never come back, on Home or in Discover, and no movie shows twice
-with client.session_transaction() as s:
-    s['user_id'] = 15
+enter(client, 15)
 m.get_movie_details = lambda imdb_id: {'Title': 'T'}
 client.post('/rate', data={'imdb_id': 'tmdb_31', 'rating': '5'})
 client.post('/rate', data={'imdb_id': 'tmdb_2', 'rating': '1'})
@@ -350,8 +393,7 @@ days = [m.pick_home_genres(taste, day) for day in range(20)]
 assert all(d[:2] == ['Sci-Fi', 'Drama'] and 'Horror' not in d for d in days) and len({tuple(d) for d in days}) > 1
 
 # My movies: the newest reaction per movie, newest first, only this user's, in pages that an undo can't make skip a movie
-with client.session_transaction() as s:
-    s['user_id'] = 16
+enter(client, 16)
 assert 'No likes yet' in client.get('/my-movies').text
 m.format_movie, m.get_movie_details = real_format, real_details
 m.formatted_movie_cache.clear()
@@ -381,8 +423,7 @@ assert client.get('/my-movies?show=passed&before=1').location.endswith('/my-movi
 assert mine('/my-movies?show=junk&before=junk')[0][0] == 700 and client.get('/my-movies').headers['Cache-Control'] == 'no-store'
 assert m.app.test_client().get('/my-movies').location.endswith('/landing')
 # A movie TMDB can't give is counted, not hidden, and the time limit stops slow lookups
-with client.session_transaction() as s:
-    s['user_id'] = 17
+enter(client, 17)
 with m.sqlite3.connect(m.DB_PATH) as conn:
     conn.executemany("INSERT INTO preferences (user_id, imdb_id, action) VALUES (17, ?, 'like')", [('tmdb_801',), ('tmdb_802',)])
 m.tmdb_get = lambda path, **params: {'title': 'No poster'} if path == '/movie/801' else None
@@ -393,8 +434,7 @@ ids, page = mine('/my-movies')
 assert ids == [801] and "1 title didn't load" in page
 
 # Series. TMDB numbers them apart from movies, so movie 5 and series 5 must never mix
-with client.session_transaction() as s:
-    s['user_id'] = 18
+enter(client, 18)
 m._fetch_section, m.get_streaming_providers = real_section, real_providers
 m.recommendations_cache.clear(), m.tmdb_cache.clear()
 show = lambda n, *genres: {'id': n, 'name': f'Show {n}', 'first_air_date': '2021-05-01', 'poster_path': '/s.jpg', 'backdrop_path': '/b.jpg', 'genre_ids': list(genres), 'vote_average': 8, 'popularity': n}
@@ -452,8 +492,7 @@ def tmdb_both(path, **params):
     return tmdb(path, **params)
 m.tmdb_get = tmdb_both
 def home_rows(user_id):
-    with client.session_transaction() as s:
-        s['user_id'] = user_id
+    enter(client, user_id)
     m.recommendations_cache.clear(), m.tmdb_cache.clear()
     page = client.get('/').text
     rows = [(m.re.search(r'<h2[^>]*>([^<]+)', row)[1], set(m.re.findall(r'/movie/(tmdb|tv)_', row))) for row in page.split('<section class="row')[1:]]
@@ -474,8 +513,7 @@ def tmdb_cinema(path, **params):
     return {'results': [film(5001), *(film(7000 + n) for n in range(new_films))]}   # the top picks already have 5001
 m.tmdb_get = tmdb_cinema
 def movies_page(user_id):
-    with client.session_transaction() as s:
-        s['user_id'] = user_id
+    enter(client, user_id)
     m.recommendations_cache.clear(), m.tmdb_cache.clear()
     page = client.get('/movies').text
     ids = m.re.findall(r'<a href="/movie/(\w+)" class="card-link|<h2><a href="/movie/(\w+)', page)
@@ -483,8 +521,7 @@ def movies_page(user_id):
     return m.re.findall(r'<h2 id="row-\d+">([^<]+)', page), page
 new_films = 4
 for user_id in (18, 98):   # with and without a taste, no page shows raw template code
-    with client.session_transaction() as s:
-        s['user_id'] = user_id
+    enter(client, user_id)
     for url in ('/', '/movies', '/series', '/swipe', '/search', '/search?q=five', '/my-movies', '/my-movies?show=passed', '/my-movies?show=rated', '/movie/tv_5', '/movie/tv_5/cast'):
         page = client.get(url)
         assert page.status_code == 200 and '{{' not in page.text and '{%' not in page.text, (user_id, url)
@@ -516,8 +553,7 @@ def dealt(url, **post):
     cards = r.json['movies'] if post else m.json.loads(m.re.search(r'id="deck-movies">(.*?)</script>', r.text, m.re.S)[1])
     return ''.join('s' if m.is_series(x['imdb_id']) else 'm' for x in cards)
 for user_id in (18, 98):   # with and without a taste
-    with client.session_transaction() as s:
-        s['user_id'] = user_id
+    enter(client, user_id)
     for _ in range(8):
         assert dealt('/swipe?show=movies') == 'mmmmm' and dealt('/swipe?show=series') == 'sssss' and dealt('/swipe') in ('msmsm', 'smsms')
     assert dealt('/swipe?show=series', imdb_id='tv_5', action='skip', shown='') == 'sssss'
@@ -526,8 +562,7 @@ assert 'data-swipe-url="/swipe?show=series"' in page and page.count('aria-curren
 m.tmdb_get = lambda path, **params: None if '/tv' in path else tmdb_both(path, **params)
 m.tmdb_cache.clear()
 assert dealt('/swipe') == 'mmmmm' and "can't load Discover" in client.get('/swipe?show=series').text.replace('&#39;', "'")   # one kind failing leaves the other
-with client.session_transaction() as s:
-    s['user_id'] = 15
+enter(client, 15)
 
 # Movie night. The smallest sets of services that serve everyone, or all but some
 assert m.shared_services([]) == [()] and m.shared_services([{8, 119}, {119, 232}]) == [(119,), (8, 232)] and m.shared_services([{8}, {350}]) == [(8, 350)]

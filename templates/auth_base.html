@@ -25,14 +25,15 @@
             <p>{% block subtitle %}{% endblock %}</p>
             {% for category, message in get_flashed_messages(with_categories=true) %}<p class="flash {{ category }}" role="alert">{{ message }}</p>{% endfor %}
             <form method="POST">
-                <label>Username
+                {% block user %}<label>Username
                     <input class="field" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ request.form.get('username', '') }}" required>
                     {% block user_hint %}{% endblock %}
-                </label>
-                <label>Password
+                </label>{% endblock %}
+                <label>{% block pass_label %}Password{% endblock %}
                     <input class="field" type="password" name="password" autocomplete="{% block pass_autocomplete %}current-password{% endblock %}" required>
                     {% block pass_hint %}{% endblock %}
                 </label>
+                {% block new_pass %}{% endblock %}
                 <button class="btn">{{ self.heading() }}</button>
             </form>
             <p>{% block switch %}{% endblock %}</p>

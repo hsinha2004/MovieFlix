@@ -90,9 +90,10 @@ templates/           One file per page
 
 ## Safety and reliability
 
-- Passwords are stored hashed. Five wrong passwords lock a username for 15 minutes.
+- Passwords are stored hashed. Five wrong passwords for a username lock it for 15 minutes, but only for the internet address they came from, so a stranger can't lock you out. One address gets 50 tries in that time, new accounts included.
 - Forms sent from other websites are refused, and other sites cannot show MovieFlix in a frame.
-- You stay signed in for 30 days, or until you sign out. Login cookies are sent over HTTPS only. The TMDB key is removed from the logs.
+- You stay signed in for 30 days, or until you sign out. That ends the login on the server too, so a stolen copy of the cookie stops working. Changing your password, at the bottom of every page, signs out all your other devices.
+- Login cookies are sent over HTTPS only. Requests larger than any form here are refused. The TMDB key is removed from the logs.
 - If TMDB stops answering, pages say so quickly instead of hanging, and recover by themselves.
 
 ## Credits
